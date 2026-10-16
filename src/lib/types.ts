@@ -117,6 +117,12 @@ export interface Activity {
   createdAt: string;
 }
 
+export interface Invite {
+  email: string;
+  name: string;
+  role: Role;
+}
+
 export interface Notification {
   id: string;
   userId: string;

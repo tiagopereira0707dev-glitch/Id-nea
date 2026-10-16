@@ -392,7 +392,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                       up({
                         subtasks: [
                           ...task.subtasks,
-                          { id: uid("sb"), title: newSub.trim(), done: false },
+                          { id: uid(), title: newSub.trim(), done: false },
                         ],
                       });
                       setNewSub("");

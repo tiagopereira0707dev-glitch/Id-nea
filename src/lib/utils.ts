@@ -17,7 +17,8 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export const uid = (p: string) => `${p}-${Math.random().toString(36).slice(2, 9)}`;
+/** UUID v4 — ids are generated client-side so optimistic updates match the database rows. */
+export const uid = () => crypto.randomUUID();
 
 export const initials = (name: string) =>
   name
