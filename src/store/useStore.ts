@@ -1,12 +1,16 @@
-// App state. Frontend-only for now (persisted in localStorage); each action maps
-// 1:1 to a Supabase mutation when the backend is connected in Lovable.
+// App state. Two modes:
+//  - demo: no backend configured, data lives in localStorage (seeded sample data);
+//  - cloud: Supabase is the source of truth. Actions update the UI optimistically and
+//    write through to the database; realtime changes from other people refresh slices.
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { isSameDay, parseISO } from "date-fns";
 import type {
   Activity,
+  Attachment,
   Client,
   Comment,
+  Invite,
   Notification,
   Project,
   Section,
@@ -17,6 +21,8 @@ import type {
   User,
 } from "@/lib/types";
 import * as seed from "@/lib/seed";
+import { remote, type Snapshot } from "@/lib/db";
+import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, uid } from "@/lib/utils";
 
 type NewEntry = Pick<TimeEntry, "description" | "projectId" | "taskId" | "tagIds">;
@@ -24,8 +30,9 @@ type NewEntry = Pick<TimeEntry, "description" | "projectId" | "taskId" | "tagIds
 interface State {
   currentUserId: string;
   theme: "dark" | "light";
-  logo: string | null; // data URL uploaded by admin; null = built-in Idônea mark
+  logo: string | null; // admin-uploaded logo; null = built-in Idônea mark
   users: User[];
+  invites: Invite[];
   clients: Client[];
   projects: Project[];
   sections: Section[];
@@ -38,9 +45,13 @@ interface State {
   notifications: Notification[];
   openTaskId: string | null;
 
+  // session / sync
+  hydrate: (snapshot: Snapshot, userId: string) => void;
+  replaceSlice: <K extends keyof Snapshot>(key: K, value: Snapshot[K]) => void;
+
   // ui
   setTheme: (t: "dark" | "light") => void;
-  setLogo: (l: string | null) => void;
+  setLogo: (file: File | null) => void;
   setCurrentUser: (id: string) => void;
   openTask: (id: string | null) => void;
 
@@ -59,6 +70,9 @@ interface State {
   deleteTask: (id: string) => void;
   moveTask: (id: string, sectionId: string, beforeId: string | null) => void;
   addComment: (taskId: string, text: string) => void;
+  addAttachments: (taskId: string, files: File[]) => void;
+  removeAttachment: (taskId: string, attachment: Attachment) => void;
+  openAttachment: (attachment: Attachment) => void;
 
   // settings
   upsertStatus: (s: Partial<Status> & { name: string; color: string }) => void;
@@ -67,6 +81,7 @@ interface State {
   upsertTag: (t: Partial<Tag> & { name: string; color: string }) => void;
   deleteTag: (id: string) => void;
   upsertUser: (u: Partial<User> & { name: string; email: string }) => void;
+  revokeInvite: (email: string) => void;
 
   // time tracking
   startTimer: (e: NewEntry) => void;
@@ -80,9 +95,11 @@ interface State {
 }
 
 const now = () => new Date().toISOString();
+const MAX_DEMO_FILE = 2 * 1024 * 1024;
 
-const initialData = () => ({
+const demoData = () => ({
   users: seed.seedUsers,
+  invites: [] as Invite[],
   clients: seed.seedClients,
   projects: seed.seedProjects,
   sections: seed.seedSections,
@@ -95,33 +112,76 @@ const initialData = () => ({
   notifications: seed.seedNotifications,
 });
 
+const emptyData = () => ({
+  users: [] as User[],
+  invites: [] as Invite[],
+  clients: [] as Client[],
+  projects: [] as Project[],
+  sections: [] as Section[],
+  statuses: [] as Status[],
+  tags: [] as Tag[],
+  tasks: [] as Task[],
+  entries: [] as TimeEntry[],
+  comments: [] as Comment[],
+  activity: [] as Activity[],
+  notifications: [] as Notification[],
+});
+
+/** Error handler for failed writes; installed by the sync layer (toast + reload). */
+let onRemoteError: (error: unknown) => void = (e) => console.error(e);
+export const setRemoteErrorHandler = (fn: (error: unknown) => void) => {
+  onRemoteError = fn;
+};
+
+/** Fire-and-forget write-through, only when a backend is connected. */
+const push = (op: () => PromiseLike<unknown>) => {
+  if (!isCloud) return;
+  Promise.resolve()
+    .then(op)
+    .then(undefined, (e: unknown) => onRemoteError(e));
+};
+
+const readAsDataUrl = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(file);
+  });
+
 export const useStore = create<State>()(
   persist(
     (set, get) => {
       const me = () => get().users.find((u) => u.id === get().currentUserId)!;
-      const log = (taskId: string | null, text: string) =>
+      // In cloud mode history and notifications are produced by database triggers.
+      const log = (taskId: string | null, text: string) => {
+        if (isCloud) return;
         set((s) => ({
           activity: [
-            { id: uid("a"), taskId, userId: s.currentUserId, text, createdAt: now() },
+            { id: uid(), taskId, userId: s.currentUserId, text, createdAt: now() },
             ...s.activity,
           ],
         }));
+      };
       const notify = (userId: string, text: string, taskId: string | null) => {
-        if (userId === get().currentUserId) return;
+        if (isCloud || userId === get().currentUserId) return;
         set((s) => ({
           notifications: [
-            { id: uid("n"), userId, text, taskId, read: false, createdAt: now() },
+            { id: uid(), userId, text, taskId, read: false, createdAt: now() },
             ...s.notifications,
           ],
         }));
       };
 
       return {
-        currentUserId: "u-marcelo",
+        currentUserId: isCloud ? "" : "u-marcelo",
         theme: "dark",
         logo: null,
         openTaskId: null,
-        ...initialData(),
+        ...(isCloud ? emptyData() : demoData()),
+
+        hydrate: (snapshot, userId) => set({ ...snapshot, currentUserId: userId }),
+        replaceSlice: (key, value) => set({ [key]: value } as Partial<State>),
 
         setTheme: (theme) => {
           document.documentElement.classList.toggle("dark", theme === "dark");
@@ -132,94 +192,106 @@ export const useStore = create<State>()(
           }
           set({ theme });
         },
-        setLogo: (logo) => set({ logo }),
+        setLogo: (file) => {
+          if (!isCloud) {
+            if (!file) return set({ logo: null });
+            void readAsDataUrl(file).then((logo) => set({ logo }));
+            return;
+          }
+          push(async () => set({ logo: await remote.setLogo(file) }));
+        },
         setCurrentUser: (currentUserId) => set({ currentUserId }),
         openTask: (openTaskId) => set({ openTaskId }),
 
         addProject: (p) => {
-          const id = uid("p");
-          set((s) => ({
-            projects: [...s.projects, { ...p, id }],
-            sections: [...s.sections, { id: uid("s"), projectId: id, name: "Tarefas", order: 0 }],
-          }));
+          const id = uid();
+          const project = { ...p, id };
+          const section: Section = { id: uid(), projectId: id, name: "Tarefas", order: 0 };
+          set((s) => ({ projects: [...s.projects, project], sections: [...s.sections, section] }));
+          push(() => remote.addProject(project, section));
           return id;
         },
-        updateProject: (id, patch) =>
-          set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
+        updateProject: (id, patch) => {
+          set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
+          push(() => remote.updateProject(id, patch));
+        },
         addClient: (name) => {
-          const id = uid("c");
-          set((s) => ({ clients: [...s.clients, { id, name }] }));
-          return id;
+          const client = { id: uid(), name };
+          set((s) => ({ clients: [...s.clients, client] }));
+          push(() => remote.addClient(client));
+          return client.id;
         },
-        addSection: (projectId, name) =>
-          set((s) => ({
-            sections: [
-              ...s.sections,
-              {
-                id: uid("s"),
-                projectId,
-                name,
-                order: s.sections.filter((x) => x.projectId === projectId).length,
-              },
-            ],
-          })),
-        renameSection: (id, name) =>
-          set((s) => ({ sections: s.sections.map((x) => (x.id === id ? { ...x, name } : x)) })),
-        deleteSection: (id) =>
-          set((s) => {
-            const sec = s.sections.find((x) => x.id === id);
-            if (!sec) return s;
-            const siblings = s.sections
-              .filter((x) => x.projectId === sec.projectId && x.id !== id)
-              .sort((a, b) => a.order - b.order);
-            if (!siblings.length) return s; // a project always keeps one section
-            return {
-              sections: s.sections.filter((x) => x.id !== id),
-              tasks: s.tasks.map((t) =>
-                t.sectionId === id ? { ...t, sectionId: siblings[0]!.id } : t,
-              ),
-            };
-          }),
-        moveSection: (id, dir) =>
-          set((s) => {
-            const sec = s.sections.find((x) => x.id === id)!;
-            const list = s.sections
-              .filter((x) => x.projectId === sec.projectId)
-              .sort((a, b) => a.order - b.order);
-            const i = list.findIndex((x) => x.id === id),
-              j = i + dir;
-            if (j < 0 || j >= list.length) return s;
-            [list[i], list[j]] = [list[j]!, list[i]!];
-            const order = new Map(list.map((x, k) => [x.id, k]));
-            return {
-              sections: s.sections.map((x) =>
-                order.has(x.id) ? { ...x, order: order.get(x.id)! } : x,
-              ),
-            };
-          }),
+        addSection: (projectId, name) => {
+          const section: Section = {
+            id: uid(),
+            projectId,
+            name,
+            order: get().sections.filter((x) => x.projectId === projectId).length,
+          };
+          set((s) => ({ sections: [...s.sections, section] }));
+          push(() => remote.addSection(section));
+        },
+        renameSection: (id, name) => {
+          set((s) => ({ sections: s.sections.map((x) => (x.id === id ? { ...x, name } : x)) }));
+          push(() => remote.renameSection(id, name));
+        },
+        deleteSection: (id) => {
+          const s = get();
+          const sec = s.sections.find((x) => x.id === id);
+          if (!sec) return;
+          const siblings = s.sections
+            .filter((x) => x.projectId === sec.projectId && x.id !== id)
+            .sort((a, b) => a.order - b.order);
+          const target = siblings[0];
+          if (!target) return; // a project always keeps one section
+          set({
+            sections: s.sections.filter((x) => x.id !== id),
+            tasks: s.tasks.map((t) => (t.sectionId === id ? { ...t, sectionId: target.id } : t)),
+          });
+          push(() => remote.deleteSection(id, target.id));
+        },
+        moveSection: (id, dir) => {
+          const s = get();
+          const sec = s.sections.find((x) => x.id === id);
+          if (!sec) return;
+          const list = s.sections
+            .filter((x) => x.projectId === sec.projectId)
+            .sort((a, b) => a.order - b.order);
+          const i = list.findIndex((x) => x.id === id);
+          const j = i + dir;
+          if (j < 0 || j >= list.length) return;
+          [list[i], list[j]] = [list[j]!, list[i]!];
+          const reordered = list.map((x, k) => ({ ...x, order: k }));
+          const byId = new Map(reordered.map((x) => [x.id, x]));
+          set({ sections: s.sections.map((x) => byId.get(x.id) ?? x) });
+          push(() => remote.reorderSections(reordered));
+        },
 
         addTask: (t) => {
-          const id = uid("t");
+          const statuses = [...get().statuses].sort((a, b) => a.order - b.order);
           const task: Task = {
-            id,
+            id: uid(),
             tema: "",
             assigneeId: null,
             workDate: null,
             dueDate: null,
-            statusId: [...get().statuses].sort((a, b) => a.order - b.order)[0]!.id,
+            statusId: statuses[0]?.id ?? "",
             estimateHours: 0,
             urgent: false,
             description: "",
             subtasks: [],
             dependsOn: [],
+            attachments: [],
             order: Date.now(),
             createdAt: now(),
             ...t,
           };
           set((s) => ({ tasks: [...s.tasks, task] }));
-          log(id, "criou a tarefa");
-          if (task.assigneeId) notify(task.assigneeId, `Você foi atribuído a ${task.name}`, id);
-          return id;
+          log(task.id, "criou a tarefa");
+          if (task.assigneeId)
+            notify(task.assigneeId, `Você foi atribuído a ${task.name}`, task.id);
+          push(() => remote.addTask(task));
+          return task.id;
         },
         updateTask: (id, patch) => {
           const before = get().tasks.find((t) => t.id === id);
@@ -231,169 +303,285 @@ export const useStore = create<State>()(
               `mudou o status para ${get().statuses.find((x) => x.id === patch.statusId)?.name}`,
             );
           }
-          if (patch.urgent !== undefined && patch.urgent !== before.urgent)
+          if (patch.urgent !== undefined && patch.urgent !== before.urgent) {
             log(id, patch.urgent ? "marcou como URGENTE" : "removeu URGENTE");
+          }
           if (patch.assigneeId && patch.assigneeId !== before.assigneeId) {
             log(id, `atribuiu a ${get().users.find((u) => u.id === patch.assigneeId)?.name}`);
             notify(patch.assigneeId, `Você foi atribuído a ${before.name}`, id);
           }
           if (patch.dueDate !== undefined && patch.dueDate !== before.dueDate)
             log(id, "alterou o prazo máximo");
+          push(() => remote.updateTask(id, patch));
         },
-        deleteTask: (id) =>
+        deleteTask: (id) => {
           set((s) => ({
             tasks: s.tasks.filter((t) => t.id !== id),
             openTaskId: s.openTaskId === id ? null : s.openTaskId,
-          })),
-        moveTask: (id, sectionId, beforeId) =>
-          set((s) => {
-            const task = s.tasks.find((t) => t.id === id)!;
-            const col = s.tasks
-              .filter((t) => t.sectionId === sectionId && t.id !== id)
-              .sort((a, b) => a.order - b.order);
-            const idx = beforeId ? col.findIndex((t) => t.id === beforeId) : col.length;
-            col.splice(idx < 0 ? col.length : idx, 0, { ...task, sectionId });
-            const order = new Map(col.map((t, k) => [t.id, k]));
-            return {
-              tasks: s.tasks.map((t) =>
-                t.id === id
-                  ? { ...t, sectionId, order: order.get(id)! }
-                  : order.has(t.id)
-                    ? { ...t, order: order.get(t.id)! }
-                    : t,
-              ),
-            };
-          }),
+          }));
+          push(() => remote.deleteTask(id));
+        },
+        moveTask: (id, sectionId, beforeId) => {
+          const s = get();
+          const task = s.tasks.find((t) => t.id === id);
+          if (!task) return;
+          const col = s.tasks
+            .filter((t) => t.sectionId === sectionId && t.id !== id)
+            .sort((a, b) => a.order - b.order);
+          const idx = beforeId ? col.findIndex((t) => t.id === beforeId) : col.length;
+          col.splice(idx < 0 ? col.length : idx, 0, { ...task, sectionId });
+          const moved = col.map((t, k) => ({ id: t.id, sectionId, order: k }));
+          const byId = new Map(moved.map((t) => [t.id, t]));
+          set({ tasks: s.tasks.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id)! } : t)) });
+          push(() => remote.reorderTasks(moved));
+        },
         addComment: (taskId, text) => {
           const task = get().tasks.find((t) => t.id === taskId);
-          set((s) => ({
-            comments: [
-              ...s.comments,
-              { id: uid("cm"), taskId, userId: s.currentUserId, text, createdAt: now() },
-            ],
-          }));
-          // @mentions -> notifications
+          const comment: Comment = {
+            id: uid(),
+            taskId,
+            userId: get().currentUserId,
+            text,
+            createdAt: now(),
+          };
+          set((s) => ({ comments: [...s.comments, comment] }));
           get().users.forEach((u) => {
             if (text.includes(`@${u.name}`))
               notify(u.id, `${me().name} mencionou você em ${task?.name}`, taskId);
           });
           if (task?.assigneeId)
             notify(task.assigneeId, `${me().name} comentou em ${task.name}`, taskId);
+          push(() => remote.addComment(comment));
+        },
+        addAttachments: (taskId, files) => {
+          const attach = (a: Attachment) =>
+            set((s) => ({
+              tasks: s.tasks.map((t) =>
+                t.id === taskId ? { ...t, attachments: [...(t.attachments ?? []), a] } : t,
+              ),
+            }));
+          files.forEach((file) => {
+            const base = {
+              id: uid(),
+              name: file.name,
+              size: file.size,
+              uploadedBy: get().currentUserId,
+              createdAt: now(),
+            };
+            if (isCloud) {
+              push(async () =>
+                attach({
+                  ...base,
+                  url: await remote.uploadAttachment(taskId, file, base.id, base.uploadedBy),
+                }),
+              );
+            } else if (file.size > MAX_DEMO_FILE) {
+              onRemoteError(new Error(`${file.name}: limite de 2 MB no modo demonstração.`));
+            } else {
+              void readAsDataUrl(file).then((url) => attach({ ...base, url }));
+            }
+          });
+        },
+        removeAttachment: (taskId, a) => {
+          set((s) => ({
+            tasks: s.tasks.map((t) =>
+              t.id === taskId
+                ? { ...t, attachments: (t.attachments ?? []).filter((x) => x.id !== a.id) }
+                : t,
+            ),
+          }));
+          push(() => remote.removeAttachment(a.id, a.url));
+        },
+        openAttachment: (a) => {
+          if (!isCloud) {
+            const link = document.createElement("a");
+            link.href = a.url;
+            link.download = a.name;
+            link.click();
+            return;
+          }
+          // open the tab synchronously (popup blockers), then point it at the signed URL
+          const tab = window.open("about:blank", "_blank");
+          push(async () => {
+            const url = await remote.attachmentUrl(a.url);
+            if (tab) tab.location.href = url;
+            else window.location.assign(url);
+          });
         },
 
-        upsertStatus: (st) =>
-          set((s) =>
-            st.id
-              ? { statuses: s.statuses.map((x) => (x.id === st.id ? { ...x, ...st } : x)) }
-              : {
-                  statuses: [
-                    ...s.statuses,
-                    { id: uid("st"), order: s.statuses.length, done: false, ...st },
-                  ],
-                },
-          ),
-        deleteStatus: (id) =>
-          set((s) => {
-            if (s.statuses.length <= 1) return s;
-            const fallback = s.statuses
-              .filter((x) => x.id !== id)
-              .sort((a, b) => a.order - b.order)[0]!.id;
-            return {
-              statuses: s.statuses.filter((x) => x.id !== id),
-              tasks: s.tasks.map((t) => (t.statusId === id ? { ...t, statusId: fallback } : t)),
-            };
-          }),
-        moveStatus: (id, dir) =>
-          set((s) => {
-            const list = [...s.statuses].sort((a, b) => a.order - b.order);
-            const i = list.findIndex((x) => x.id === id),
-              j = i + dir;
-            if (j < 0 || j >= list.length) return s;
-            [list[i], list[j]] = [list[j]!, list[i]!];
-            return { statuses: list.map((x, k) => ({ ...x, order: k })) };
-          }),
-        upsertTag: (tg) =>
-          set((s) =>
-            tg.id
-              ? { tags: s.tags.map((x) => (x.id === tg.id ? { ...x, ...tg } : x)) }
-              : { tags: [...s.tags, { id: uid("tg"), ...tg }] },
-          ),
-        deleteTag: (id) =>
+        upsertStatus: (st) => {
+          const existing = st.id ? get().statuses.find((x) => x.id === st.id) : undefined;
+          const status: Status = existing
+            ? { ...existing, ...st }
+            : { id: uid(), order: get().statuses.length, done: false, ...st };
+          set((s) => ({
+            statuses: existing
+              ? s.statuses.map((x) => (x.id === status.id ? status : x))
+              : [...s.statuses, status],
+          }));
+          push(() => remote.upsertStatus(status));
+        },
+        deleteStatus: (id) => {
+          const s = get();
+          if (s.statuses.length <= 1) return;
+          const fallback = s.statuses
+            .filter((x) => x.id !== id)
+            .sort((a, b) => a.order - b.order)[0]!.id;
+          set({
+            statuses: s.statuses.filter((x) => x.id !== id),
+            tasks: s.tasks.map((t) => (t.statusId === id ? { ...t, statusId: fallback } : t)),
+          });
+          push(() => remote.deleteStatus(id, fallback));
+        },
+        moveStatus: (id, dir) => {
+          const list = [...get().statuses].sort((a, b) => a.order - b.order);
+          const i = list.findIndex((x) => x.id === id);
+          const j = i + dir;
+          if (j < 0 || j >= list.length) return;
+          [list[i], list[j]] = [list[j]!, list[i]!];
+          const statuses = list.map((x, k) => ({ ...x, order: k }));
+          set({ statuses });
+          push(() => remote.reorderStatuses(statuses));
+        },
+        upsertTag: (tg) => {
+          const existing = tg.id ? get().tags.find((x) => x.id === tg.id) : undefined;
+          const tag: Tag = existing ? { ...existing, ...tg } : { id: uid(), ...tg };
+          set((s) => ({
+            tags: existing ? s.tags.map((x) => (x.id === tag.id ? tag : x)) : [...s.tags, tag],
+          }));
+          push(() => remote.upsertTag(tag));
+        },
+        deleteTag: (id) => {
           set((s) => ({
             tags: s.tags.filter((x) => x.id !== id),
             entries: s.entries.map((e) => ({ ...e, tagIds: e.tagIds.filter((t) => t !== id) })),
-          })),
-        upsertUser: (u) =>
-          set((s) =>
-            u.id
-              ? { users: s.users.map((x) => (x.id === u.id ? { ...x, ...u } : x)) }
-              : { users: [...s.users, { id: uid("u"), role: "membro", color: "#1E5EEB", ...u }] },
-          ),
+          }));
+          push(() => remote.deleteTag(id));
+        },
+        upsertUser: (u) => {
+          if (u.id) {
+            const id = u.id;
+            set((s) => ({ users: s.users.map((x) => (x.id === id ? { ...x, ...u } : x)) }));
+            push(() => remote.updateUser(id, u));
+            return;
+          }
+          if (isCloud) {
+            // people join by invite: they sign up with this e-mail and get the role chosen here
+            const invite: Invite = {
+              email: u.email.trim().toLowerCase(),
+              name: u.name,
+              role: u.role ?? "membro",
+            };
+            set((s) => ({
+              invites: [...s.invites.filter((i) => i.email !== invite.email), invite],
+            }));
+            push(() => remote.invite(invite));
+            return;
+          }
+          set((s) => ({
+            users: [...s.users, { id: uid(), role: "membro", color: "#1E5EEB", ...u }],
+          }));
+        },
+        revokeInvite: (email) => {
+          set((s) => ({ invites: s.invites.filter((i) => i.email !== email) }));
+          push(() => remote.revokeInvite(email));
+        },
 
-        // Only one running timer per user: starting a new one closes the previous one.
-        // The running entry is stored with its server start time, so closing the browser
-        // never loses time — elapsed time is always recomputed from `start`.
-        startTimer: (e) =>
+        // One running timer per person: starting a new one closes the previous one.
+        // Elapsed time is always computed from `start`, so closing the browser loses nothing.
+        startTimer: (e) => {
+          const entry: TimeEntry = {
+            id: uid(),
+            userId: get().currentUserId,
+            ...e,
+            start: now(),
+            end: null,
+            edits: [],
+          };
           set((s) => ({
             entries: [
-              { id: uid("te"), userId: s.currentUserId, ...e, start: now(), end: null, edits: [] },
+              entry,
               ...s.entries.map((x) =>
-                x.userId === s.currentUserId && !x.end ? { ...x, end: now() } : x,
+                x.userId === s.currentUserId && !x.end ? { ...x, end: entry.start } : x,
               ),
             ],
-          })),
-        stopTimer: () =>
+          }));
+          push(() => remote.startEntry(entry));
+        },
+        stopTimer: () => {
+          const at = now();
+          const userId = get().currentUserId;
           set((s) => ({
-            entries: s.entries.map((x) =>
-              x.userId === s.currentUserId && !x.end ? { ...x, end: now() } : x,
-            ),
-          })),
-        addEntry: (e) =>
-          set((s) => ({
-            entries: [{ id: uid("te"), userId: s.currentUserId, edits: [], ...e }, ...s.entries],
-          })),
+            entries: s.entries.map((x) => (x.userId === userId && !x.end ? { ...x, end: at } : x)),
+          }));
+          push(() => remote.stopEntries(userId, at));
+        },
+        addEntry: (e) => {
+          const entry: TimeEntry = { id: uid(), userId: get().currentUserId, edits: [], ...e };
+          set((s) => ({ entries: [entry, ...s.entries] }));
+          push(() => remote.addEntry(entry));
+        },
         updateEntry: (id, patch) => {
           const entry = get().entries.find((x) => x.id === id);
           if (!entry || !canEditEntry(entry, me())) return false;
-          const edits = (Object.keys(patch) as (keyof TimeEntry)[])
-            .filter((k) => k !== "edits" && JSON.stringify(entry[k]) !== JSON.stringify(patch[k]))
-            .map((k) => ({
-              at: now(),
-              byId: get().currentUserId,
-              field: k,
-              before: String(entry[k] ?? ""),
-              after: String(patch[k] ?? ""),
-            }));
           // same-day self edits are routine; anything else goes to the audit trail
-          const audited = !(
-            entry.userId === get().currentUserId && isSameDay(parseISO(entry.start), new Date())
-          );
+          // (in cloud mode the database writes the audit rows)
+          const audited =
+            !isCloud &&
+            !(entry.userId === get().currentUserId && isSameDay(parseISO(entry.start), new Date()));
+          const edits = audited
+            ? (Object.keys(patch) as (keyof TimeEntry)[])
+                .filter(
+                  (k) => k !== "edits" && JSON.stringify(entry[k]) !== JSON.stringify(patch[k]),
+                )
+                .map((k) => ({
+                  at: now(),
+                  byId: get().currentUserId,
+                  field: k,
+                  before: String(entry[k] ?? ""),
+                  after: String(patch[k] ?? ""),
+                }))
+            : [];
           set((s) => ({
             entries: s.entries.map((x) =>
-              x.id === id
-                ? { ...x, ...patch, edits: audited ? [...x.edits, ...edits] : x.edits }
-                : x,
+              x.id === id ? { ...x, ...patch, edits: [...x.edits, ...edits] } : x,
             ),
           }));
+          push(() => remote.updateEntry(id, patch));
           return true;
         },
         deleteEntry: (id) => {
           const entry = get().entries.find((x) => x.id === id);
           if (!entry || !canEditEntry(entry, me())) return false;
           set((s) => ({ entries: s.entries.filter((x) => x.id !== id) }));
+          push(() => remote.deleteEntry(id));
           return true;
         },
 
-        markNotificationsRead: () =>
+        markNotificationsRead: () => {
+          const userId = get().currentUserId;
           set((s) => ({
             notifications: s.notifications.map((n) =>
-              n.userId === s.currentUserId ? { ...n, read: true } : n,
+              n.userId === userId ? { ...n, read: true } : n,
             ),
-          })),
-        resetDemo: () => set({ ...initialData(), openTaskId: null }),
+          }));
+          push(() => remote.markNotificationsRead(userId));
+        },
+        resetDemo: () => {
+          if (!isCloud) set({ ...demoData(), openTaskId: null });
+        },
       };
     },
-    { name: "idonea-workspace", version: 1, partialize: ({ openTaskId: _o, ...rest }) => rest },
+    {
+      // cloud data never touches localStorage — only the theme preference does
+      name: isCloud ? "idonea-workspace-cloud" : "idonea-workspace",
+      version: 1,
+      partialize: (s) => {
+        if (isCloud) return { theme: s.theme };
+        const { openTaskId: _open, ...rest } = s;
+        return rest;
+      },
+    },
   ),
 );
 
