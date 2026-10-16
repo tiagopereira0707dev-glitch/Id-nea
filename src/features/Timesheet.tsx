@@ -147,7 +147,7 @@ function EntryRow({ e }: { e: TimeEntry }) {
         )}
       </div>
 
-      <div className="flex items-center gap-1 justify-self-end md:justify-self-auto">
+      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-1 md:col-span-1">
         {editable ? (
           <>
             <TaskLinkPicker
