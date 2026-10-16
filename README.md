@@ -48,11 +48,43 @@ src/
 - **Um cronômetro ativo por usuário**; o tempo é calculado a partir do `start` gravado, então fechar o navegador não perde horas.
 - **Edição de horas**: membro edita os próprios registros só no mesmo dia; depois disso apenas admin, com histórico (quem, quando, antes → depois).
 - **Estimado × trabalhado** na tarefa, na seção e nos relatórios.
-- Perfis **Administrador** e **Membro**. O seletor "Entrar como" no avatar é temporário, até o login via Supabase.
+- Perfis **Administrador** e **Membro**. No modo demonstração, o seletor "Entrar como" no avatar troca de perfil.
 
-## Próxima etapa — backend (Supabase)
+## Backend (Supabase)
 
-`src/lib/types.ts` espelha as tabelas: `users, clients, projects, sections, statuses, tags, tasks, time_entries, comments, activity, notifications`.
-Cada ação de `src/store/useStore.ts` vira uma mutação no Supabase; o seed (`src/lib/seed.ts`) sai quando a migração do Asana/Clockify rodar.
-No servidor: índice único parcial `time_entries(user_id) where end is null` (um timer ativo), RLS para a regra de edição no mesmo dia, Storage para anexos e Auth no lugar do seletor de usuário.
-Enquanto o estado é local, o shell renderiza só no cliente (`ClientOnly` em `__root.tsx`).
+Sem as variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` o app roda em **modo demonstração** (dados de exemplo no navegador).
+Com elas, exige login e usa o Supabase como fonte única de dados, com atualização em tempo real entre usuários.
+
+### Configuração (uma vez)
+
+1. Criar o projeto no Supabase (região São Paulo — `sa-east-1`).
+2. **SQL Editor** → colar e executar `supabase/migrations/20261016120000_init.sql`
+   (tabelas, RLS, gatilhos, buckets de storage, realtime, status e etiquetas padrão).
+3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
+4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
+5. Variáveis de ambiente (`.env.example`): no Lovable em *Build secrets*; na VPS no `.env` do build.
+6. A **primeira conta criada vira administrador**. Os demais entram por convite (Configurações → Equipe) e usam "Criar meu acesso" com o mesmo e-mail.
+
+### Regras aplicadas no banco
+
+| Regra | Onde |
+|---|---|
+| Cadastro só por convite; primeira conta = admin | `handle_new_user` (trigger em `auth.users`) |
+| Um cronômetro ativo por pessoa | índice único parcial `time_entries_one_running` |
+| Membro lança/edita/exclui horas só no mesmo dia (fuso America/Sao_Paulo); parar timer que virou a noite é permitido | `guard_time_entry` |
+| Histórico de alterações de horas (quem, quando, antes → depois) | `audit_time_entry` → `time_entry_edits` |
+| Histórico da tarefa e notificações (atribuição, menção, comentário) | `track_task`, `track_comment` |
+| Leitura para toda a equipe; configuração só admin; membro vê apenas as próprias horas | políticas RLS |
+| Anexos privados (URL assinada, 10 min); logo em bucket público | buckets `attachments` e `branding` |
+
+### Código
+
+- `src/integrations/supabase/client.ts` — cliente (ou `null` em modo demonstração)
+- `src/lib/db.ts` — mapeamento linhas ↔ tipos do app, carga paginada e escritas
+- `src/lib/sync.ts` — carga inicial, realtime (recarrega só a fatia alterada) e recuperação de erro
+- `src/store/useStore.ts` — atualização otimista + escrita no Supabase; se o banco recusar (ex.: regra de horas), mostra o aviso e recarrega
+- `src/components/AuthGate.tsx` + `src/features/Login.tsx` — login, primeiro acesso, recuperação de senha
+
+### Próximo
+
+Importação dos backups do Asana (JSON/API) e do Clockify (CSV/API) com relatório de validação.
