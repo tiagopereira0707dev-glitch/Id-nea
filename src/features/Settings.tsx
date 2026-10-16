@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Check,
   ImageUp,
+  Mail,
   Plus,
   RotateCcw,
   Trash2,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
+import { isCloud } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, PageHeader, StatusPill, onColor } from "@/components/common";
 
@@ -39,10 +41,7 @@ function Brand() {
   const setLogo = useStore((s) => s.setLogo);
   const ref = useRef<HTMLInputElement>(null);
   const onFile = (f?: File) => {
-    if (!f) return;
-    const r = new FileReader();
-    r.onload = () => setLogo(String(r.result));
-    r.readAsDataURL(f);
+    if (f) setLogo(f);
   };
   return (
     <div className="space-y-6">
@@ -277,10 +276,12 @@ function Tags() {
 
 function Team() {
   const users = useStore((s) => s.users);
+  const invites = useStore((s) => s.invites);
   const me = useMe();
-  const { upsertUser } = useStore.getState();
+  const { upsertUser, revokeInvite } = useStore.getState();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [role, setRole] = useState<"admin" | "membro">("membro");
   return (
     <div className="card overflow-hidden">
       <div className="border-b border-line px-5 py-4">
@@ -314,6 +315,30 @@ function Team() {
           </select>
         </div>
       ))}
+      {invites.map((i) => (
+        <div
+          key={i.email}
+          className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3"
+        >
+          <span className="grid h-[34px] w-[34px] place-items-center rounded-full border border-dashed border-ink-3 text-ink-3">
+            <Mail className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="text-[13.5px] font-medium">
+              {i.name}{" "}
+              <span className="chip ml-1 h-5 bg-warn/15 text-[11px] text-warn">
+                convite pendente
+              </span>
+            </div>
+            <div className="text-[12.5px] text-ink-3">
+              {i.email} · {i.role === "admin" ? "Administrador" : "Membro"}
+            </div>
+          </div>
+          <button className="btn-ghost h-8 text-[12.5px]" onClick={() => revokeInvite(i.email)}>
+            Cancelar convite
+          </button>
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-3 px-5 py-4 bg-raised/50">
         <input
           value={name}
@@ -328,11 +353,19 @@ function Team() {
           type="email"
           className="input h-8 max-w-[260px]"
         />
+        <select
+          value={role}
+          onChange={(e) => setRole(e.target.value as "admin" | "membro")}
+          className="input h-8 w-40"
+        >
+          <option value="membro">Membro</option>
+          <option value="admin">Administrador</option>
+        </select>
         <button
           className="btn-primary h-8 ml-auto"
           disabled={!name.trim() || !email.includes("@")}
           onClick={() => {
-            upsertUser({ name: name.trim(), email: email.trim() });
+            upsertUser({ name: name.trim(), email: email.trim(), role });
             setName("");
             setEmail("");
           }}
@@ -341,6 +374,12 @@ function Team() {
           Convidar
         </button>
       </div>
+      {isCloud && (
+        <p className="border-t border-line px-5 py-3 text-[12.5px] text-ink-3">
+          A pessoa convidada acessa a plataforma, escolhe “Criar meu acesso” e usa este mesmo
+          e-mail.
+        </p>
+      )}
     </div>
   );
 }
@@ -401,21 +440,23 @@ function Migration() {
           projeto, origem × destino). Os tokens podem ser revogados logo depois.
         </p>
       </div>
-      <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
-        <div>
-          <h3 className="text-[15px] font-semibold">Dados de demonstração</h3>
-          <p className="text-[12.5px] text-ink-3">
-            Restaura os dados de exemplo desta versão de testes.
-          </p>
+      {!isCloud && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 p-5">
+          <div>
+            <h3 className="text-[15px] font-semibold">Dados de demonstração</h3>
+            <p className="text-[12.5px] text-ink-3">
+              Restaura os dados de exemplo desta versão de testes.
+            </p>
+          </div>
+          <button
+            className="btn-outline"
+            onClick={() => confirm("Restaurar os dados de demonstração?") && resetDemo()}
+          >
+            <RotateCcw className="h-4 w-4" />
+            Restaurar
+          </button>
         </div>
-        <button
-          className="btn-outline"
-          onClick={() => confirm("Restaurar os dados de demonstração?") && resetDemo()}
-        >
-          <RotateCcw className="h-4 w-4" />
-          Restaurar
-        </button>
-      </div>
+      )}
     </div>
   );
 }

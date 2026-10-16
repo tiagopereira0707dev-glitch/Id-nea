@@ -2,41 +2,22 @@ import { useRef } from "react";
 import { FileText, Paperclip, X } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
-import { uid } from "@/lib/utils";
-
-const MAX = 2 * 1024 * 1024; // demo limit (localStorage); Supabase Storage removes it
 
 const size = (b: number) =>
   b > 1024 * 1024 ? `${(b / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`;
 
+const isImage = (name: string) => /\.(png|jpe?g|gif|webp|svg)$/i.test(name);
+
 export function Attachments({ task }: { task: Task }) {
   const me = useMe();
-  const updateTask = useStore((s) => s.updateTask);
+  const addAttachments = useStore((s) => s.addAttachments);
+  const removeAttachment = useStore((s) => s.removeAttachment);
+  const openAttachment = useStore((s) => s.openAttachment);
   const ref = useRef<HTMLInputElement>(null);
   const list = task.attachments ?? [];
 
   const add = (files: FileList | null) => {
-    [...(files ?? [])].forEach((f) => {
-      if (f.size > MAX) return alert(`${f.name}: limite de 2 MB nesta versão de testes.`);
-      const r = new FileReader();
-      r.onload = () => {
-        const cur = useStore.getState().tasks.find((t) => t.id === task.id)?.attachments ?? [];
-        updateTask(task.id, {
-          attachments: [
-            ...cur,
-            {
-              id: uid("f"),
-              name: f.name,
-              size: f.size,
-              url: String(r.result),
-              uploadedBy: me.id,
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        });
-      };
-      r.readAsDataURL(f);
-    });
+    if (files?.length) addAttachments(task.id, [...files]);
   };
 
   return (
@@ -74,21 +55,24 @@ export function Attachments({ task }: { task: Task }) {
             {a.url.startsWith("data:image") ? (
               <img src={a.url} alt="" className="h-8 w-8 rounded object-cover" />
             ) : (
-              <FileText className="h-5 w-5 text-brand" />
+              <FileText className={isImage(a.name) ? "h-5 w-5 text-cyan" : "h-5 w-5 text-brand"} />
             )}
-            <a href={a.url} download={a.name} className="max-w-[180px] leading-tight">
+            <button
+              onClick={() => openAttachment(a)}
+              className="max-w-[180px] text-left leading-tight"
+            >
               <span className="block truncate text-[12.5px] hover:underline">{a.name}</span>
               <span className="text-[11px] text-ink-3">{size(a.size)}</span>
-            </a>
-            <button
-              onClick={() =>
-                updateTask(task.id, { attachments: list.filter((x) => x.id !== a.id) })
-              }
-              className="text-ink-3 opacity-0 group-hover:opacity-100 hover:text-danger"
-              aria-label="Remover anexo"
-            >
-              <X className="h-3.5 w-3.5" />
             </button>
+            {(a.uploadedBy === me.id || me.role === "admin") && (
+              <button
+                onClick={() => removeAttachment(task.id, a)}
+                className="text-ink-3 opacity-0 group-hover:opacity-100 hover:text-danger"
+                aria-label="Remover anexo"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
         ))}
         {!list.length && (
