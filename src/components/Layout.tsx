@@ -5,6 +5,7 @@ import {
   Bell,
   CheckSquare,
   ChevronDown,
+  LogOut,
   Clock3,
   FolderKanban,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
+import { isCloud, supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
@@ -239,31 +241,50 @@ function UserMenu() {
         </button>
       }
     >
-      {(close) => (
-        <div className="w-60 p-1">
-          <div className="px-3 pt-2 pb-1 label">Entrar como (demo)</div>
-          {users.map((u) => (
+      {(close) =>
+        isCloud ? (
+          <div className="w-60 p-1">
+            <div className="px-3 py-2">
+              <div className="truncate text-[13px] font-medium">{me.name}</div>
+              <div className="truncate text-[12px] text-ink-3">{me.email}</div>
+            </div>
             <button
-              key={u.id}
               onClick={() => {
-                setCurrentUser(u.id);
                 close();
-                navigate({ to: "/" });
+                void supabase?.auth.signOut();
               }}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-hover",
-                u.id === me.id && "bg-hover",
-              )}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] hover:bg-hover"
             >
-              <Avatar user={u} size={24} />
-              <span className="flex-1 text-left text-[13px]">{u.name}</span>
-              <span className="text-[11px] text-ink-3">
-                {u.role === "admin" ? "Admin" : "Membro"}
-              </span>
+              <LogOut className="h-4 w-4 text-ink-3" />
+              Sair
             </button>
-          ))}
-        </div>
-      )}
+          </div>
+        ) : (
+          <div className="w-60 p-1">
+            <div className="px-3 pt-2 pb-1 label">Entrar como (demo)</div>
+            {users.map((u) => (
+              <button
+                key={u.id}
+                onClick={() => {
+                  setCurrentUser(u.id);
+                  close();
+                  navigate({ to: "/" });
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-hover",
+                  u.id === me.id && "bg-hover",
+                )}
+              >
+                <Avatar user={u} size={24} />
+                <span className="flex-1 text-left text-[13px]">{u.name}</span>
+                <span className="text-[11px] text-ink-3">
+                  {u.role === "admin" ? "Admin" : "Membro"}
+                </span>
+              </button>
+            ))}
+          </div>
+        )
+      }
     </Popover>
   );
 }

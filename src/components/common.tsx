@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, Flame, X } from "lucide-react";
 import { useStore } from "@/store/useStore";
 import type { Status, User } from "@/lib/types";
@@ -38,20 +38,28 @@ export function useClickOutside(
 
 /** Idônea globe mark, redrawn as SVG from the brand PDF. */
 export function IdoneaMark({ className }: { className?: string }) {
+  // unique ids per instance: a gradient defined inside a hidden copy would not paint
+  const id = useId().replace(/:/g, "");
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden>
       <defs>
-        <linearGradient id="idn-g" x1="0" y1="0" x2="0.3" y2="1">
+        <linearGradient id={`${id}-g`} x1="0" y1="0" x2="0.3" y2="1">
           <stop offset="0" stopColor="#00AEEF" />
           <stop offset="0.55" stopColor="#1E5EEB" />
           <stop offset="1" stopColor="#0B4294" />
         </linearGradient>
-        <clipPath id="idn-c">
+        <clipPath id={`${id}-c`}>
           <circle cx="27" cy="31" r="19" />
         </clipPath>
       </defs>
-      <circle cx="27" cy="31" r="19" fill="url(#idn-g)" />
-      <g clipPath="url(#idn-c)" stroke="#000F45" strokeOpacity=".55" strokeWidth="1.6" fill="none">
+      <circle cx="27" cy="31" r="19" fill={`url(#${id}-g)`} />
+      <g
+        clipPath={`url(#${id}-c)`}
+        stroke="#000F45"
+        strokeOpacity=".55"
+        strokeWidth="1.6"
+        fill="none"
+      >
         {[18, 25, 32, 39, 46].map((y) => (
           <path key={y} d={`M4 ${y - 4} Q27 ${y + 4} 50 ${y - 4}`} />
         ))}
@@ -65,6 +73,14 @@ export function IdoneaMark({ className }: { className?: string }) {
       />
       <circle cx="13" cy="54" r="3" fill="currentColor" />
     </svg>
+  );
+}
+
+export function Splash() {
+  return (
+    <div className="grid h-full min-h-screen place-items-center bg-bg text-[#2A2A4A] dark:text-white">
+      <IdoneaMark className="h-12 w-12 animate-pulse" />
+    </div>
   );
 }
 

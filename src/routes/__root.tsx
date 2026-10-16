@@ -11,8 +11,8 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { Layout } from "@/components/Layout";
-import { IdoneaMark } from "@/components/common";
+import { AuthGate } from "@/components/AuthGate";
+import { Splash } from "@/components/common";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -125,23 +125,15 @@ function RootShell({ children }: { children: ReactNode }) {
 
 const themeScript = `try{if(localStorage.getItem("idonea-theme")==="light")document.documentElement.classList.remove("dark")}catch(e){}`;
 
-function Splash() {
-  return (
-    <div className="grid h-full min-h-screen place-items-center bg-bg text-ink">
-      <IdoneaMark className="h-12 w-12 animate-pulse" />
-    </div>
-  );
-}
-
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
-  // The workspace state lives in the browser until the Supabase backend is wired,
+  // Session and workspace data live in the browser (Supabase client / demo store),
   // so the shell renders client-side only. Layout renders the nested routes via <Outlet />.
   return (
     <QueryClientProvider client={queryClient}>
       <ClientOnly fallback={<Splash />}>
-        <Layout />
+        <AuthGate />
       </ClientOnly>
     </QueryClientProvider>
   );

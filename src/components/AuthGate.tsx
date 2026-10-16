@@ -1,0 +1,96 @@
+import { useEffect, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { Toaster } from "sonner";
+import { LogOut, RefreshCw } from "lucide-react";
+import { isCloud, supabase } from "@/integrations/supabase/client";
+import { reloadAll, startSync } from "@/lib/sync";
+import { useStore } from "@/store/useStore";
+import Login, { AuthShell, ResetPassword } from "@/features/Login";
+import { Layout } from "./Layout";
+import { Splash } from "./common";
+
+type Phase = "loading" | "ready" | "no-profile" | "error";
+
+function CloudApp() {
+  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const [recovering, setRecovering] = useState(false);
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [attempt, setAttempt] = useState(0);
+  const userId = session?.user.id;
+
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === "PASSWORD_RECOVERY") setRecovering(true);
+      setSession(s);
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    setPhase("loading");
+    reloadAll(userId)
+      .then(() => {
+        if (cancelled) return;
+        const hasProfile = useStore.getState().users.some((u) => u.id === userId);
+        setPhase(hasProfile ? "ready" : "no-profile");
+        if (hasProfile) stop = startSync(userId);
+      })
+      .catch((e: unknown) => {
+        console.error(e);
+        if (!cancelled) setPhase("error");
+      });
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, [userId, attempt]);
+
+  const signOut = () => void supabase?.auth.signOut();
+
+  if (session === undefined) return <Splash />;
+  if (recovering) return <ResetPassword onDone={() => setRecovering(false)} />;
+  if (!session) return <Login />;
+  if (phase === "loading") return <Splash />;
+  if (phase !== "ready") {
+    return (
+      <AuthShell
+        title={phase === "error" ? "Não foi possível carregar" : "Acesso desativado"}
+        subtitle={
+          phase === "error"
+            ? "Verifique sua conexão e tente novamente."
+            : "Sua conta não está ativa nesta área de trabalho. Fale com um administrador."
+        }
+      >
+        <div className="flex gap-2">
+          {phase === "error" && (
+            <button className="btn-primary" onClick={() => setAttempt((n) => n + 1)}>
+              <RefreshCw className="h-4 w-4" />
+              Tentar de novo
+            </button>
+          )}
+          <button className="btn-outline" onClick={signOut}>
+            <LogOut className="h-4 w-4" />
+            Sair
+          </button>
+        </div>
+      </AuthShell>
+    );
+  }
+  return <Layout />;
+}
+
+/** Demo mode renders the app directly; with Supabase configured, people sign in first. */
+export function AuthGate() {
+  const theme = useStore((s) => s.theme);
+  return (
+    <>
+      {isCloud ? <CloudApp /> : <Layout />}
+      <Toaster theme={theme} position="bottom-right" richColors closeButton />
+    </>
+  );
+}
