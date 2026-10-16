@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
-  Outlet,
+  ClientOnly,
   Link,
   createRootRouteWithContext,
   useRouter,
@@ -11,6 +11,8 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { Layout } from "@/components/Layout";
+import { IdoneaMark } from "@/components/common";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
 function NotFoundComponent() {
@@ -79,19 +81,24 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Idônea Workspace" },
-      { name: "description", content: "Idônea Workspace starter project." },
-      { property: "og:title", content: "Idônea Workspace" },
-      { property: "og:description", content: "Idônea Workspace starter project." },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:site", content: "@Lovable" },
+      {
+        name: "description",
+        content: "Gestão de projetos, tarefas e horas da Idônea Comunicação.",
+      },
+      { name: "robots", content: "noindex" },
     ],
     links: [
       {
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "preconnect", href: "https://fonts.googleapis.com" },
+      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+      {
+        rel: "stylesheet",
+        href: "https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap",
+      },
     ],
   }),
   shellComponent: RootShell,
@@ -102,9 +109,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
 function RootShell({ children }: { children: ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="pt-BR" className="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
+        {/* apply the saved theme before first paint to avoid a light/dark flash */}
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
         {children}
@@ -114,13 +123,26 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+const themeScript = `try{if(localStorage.getItem("idonea-theme")==="light")document.documentElement.classList.remove("dark")}catch(e){}`;
+
+function Splash() {
+  return (
+    <div className="grid h-full min-h-screen place-items-center bg-bg text-ink">
+      <IdoneaMark className="h-12 w-12 animate-pulse" />
+    </div>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  // The workspace state lives in the browser until the Supabase backend is wired,
+  // so the shell renders client-side only. Layout renders the nested routes via <Outlet />.
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <Outlet />
+      <ClientOnly fallback={<Splash />}>
+        <Layout />
+      </ClientOnly>
     </QueryClientProvider>
   );
 }
