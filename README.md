@@ -38,6 +38,7 @@ src/
 | `/projetos/$id` | Projeto — Lista (seções editáveis, arrastar e soltar, TOT por seção), Quadro (por status ou seção), Calendário |
 | `/horas` | Controle de horas — barra rápida, registros por dia, visão semanal, lançamento manual |
 | `/relatorios` | Relatórios resumido e detalhado, exportação CSV / XLSX / PDF |
+| `/visoes/$id` | Visão salva — filtros combinados (responsável, projeto/cliente, status, datas, etiquetas), agrupamento e ordenação |
 | `/configuracoes` | (admin) Logo, status, etiquetas, equipe e permissões, migração Asana/Clockify |
 
 ## Regras de negócio
@@ -58,8 +59,9 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 ### Configuração (uma vez)
 
 1. Criar o projeto no Supabase (região São Paulo — `sa-east-1`).
-2. **SQL Editor** → colar e executar `supabase/migrations/20261016120000_init.sql`
-   (tabelas, RLS, gatilhos, buckets de storage, realtime, status e etiquetas padrão).
+2. **SQL Editor** → executar, nesta ordem, os arquivos de `supabase/migrations/`:
+   - `20261016120000_init.sql` — tabelas, RLS, gatilhos, buckets de storage, realtime, status e etiquetas padrão;
+   - `20261021120000_my_tasks_views.sql` — etiquetas nas tarefas, seções pessoais de "Minhas tarefas" e visões salvas.
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
 5. Variáveis de ambiente (`.env.example`): no Lovable em *Build secrets*; na VPS no `.env` do build.
@@ -76,6 +78,7 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 | Histórico da tarefa e notificações (atribuição, menção, comentário) | `track_task`, `track_comment` |
 | Leitura para toda a equipe; configuração só admin; membro vê apenas as próprias horas | políticas RLS |
 | Anexos privados (URL assinada, 10 min); logo em bucket público | buckets `attachments` e `branding` |
+| Seções de "Minhas tarefas" são de cada pessoa; visões salvas privadas ou compartilhadas | RLS em `my_sections`, `my_task_places`, `saved_views` |
 
 ### Código
 
