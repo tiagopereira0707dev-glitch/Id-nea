@@ -1,84 +1,164 @@
-import { useState } from "react";
-import { CalendarDays, List } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
+  List,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
-import { cn, dayLabel } from "@/lib/utils";
-import { PageHeader, Segmented, StatusSelect, UrgentTag } from "@/components/common";
-import { DoneToggle, TaskMeta, WorkDate, useTaskDone } from "@/components/TaskBits";
+import { layoutMyTasks } from "@/lib/myTasks";
+import { PageHeader, Popover, Segmented } from "@/components/common";
+import { TaskTable, type TaskGroup } from "@/components/TaskTable";
+import { useWorkedByTask } from "./ProjectPage";
 import { CalendarView } from "./project/CalendarView";
 
-function Row({ t }: { t: Task }) {
-  const s = useStore();
-  const done = useTaskDone(t);
-  const p = s.projects.find((x) => x.id === t.projectId);
-  return (
-    <div
-      onClick={() => s.openTask(t.id)}
-      className="group flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-4 py-2.5 hover:bg-hover/60"
-    >
-      <DoneToggle task={t} />
-      <div className="min-w-0 flex-1 basis-56">
-        <div className="flex items-center gap-2">
-          <span className={cn("truncate text-[13.5px]", done && "line-through text-ink-3")}>
-            {t.name}
-          </span>
-          {t.urgent && <UrgentTag small />}
-          <TaskMeta task={t} />
-        </div>
-        <div className="truncate text-[12px] text-ink-3">{t.tema}</div>
-      </div>
-      <span className="hidden sm:flex items-center gap-1.5 text-[12.5px] text-ink-2 w-44 truncate">
-        <span className="h-2.5 w-2.5 shrink-0 rounded-[4px]" style={{ background: p?.color }} />
-        {p?.name}
-      </span>
-      <span className="w-28 text-[13px]">
-        <WorkDate task={t} />
-      </span>
-      <span className="hidden md:block w-28 text-[12.5px] text-ink-3">
-        {t.dueDate ? `Prazo ${dayLabel(t.dueDate)}` : ""}
-      </span>
-      <div onClick={(e) => e.stopPropagation()}>
-        <StatusSelect value={t.statusId} onChange={(v) => s.updateTask(t.id, { statusId: v })} />
-      </div>
-    </div>
-  );
-}
+type Mode = "secoes" | "datas" | "calendario";
+
+const DATE_GROUPS = [
+  "Atrasadas",
+  "Hoje",
+  "Próximos 7 dias",
+  "Mais tarde",
+  "Sem data de trabalho",
+] as const;
+
+// "Atrasadas" here = work date already passed. The deadline (prazo máx.) has its own column.
+const dateBucket = (t: Task) => {
+  if (!t.workDate) return "Sem data de trabalho";
+  const d = differenceInCalendarDays(parseISO(t.workDate), new Date());
+  if (d < 0) return "Atrasadas";
+  if (d === 0) return "Hoje";
+  if (d <= 7) return "Próximos 7 dias";
+  return "Mais tarde";
+};
 
 export default function MyTasks() {
   const me = useMe();
-  const tasks = useStore((s) => s.tasks);
-  const statuses = useStore((s) => s.statuses);
-  const [view, setView] = useState<"lista" | "calendario">("lista");
+  const s = useStore();
+  const worked = useWorkedByTask();
+  const [mode, setMode] = useState<Mode>(() => {
+    try {
+      return (localStorage.getItem("idonea-mytasks-mode") as Mode) || "secoes";
+    } catch {
+      return "secoes";
+    }
+  });
   const [showDone, setShowDone] = useState(false);
-  const doneIds = new Set(statuses.filter((x) => x.done).map((x) => x.id));
-  const mine = tasks.filter(
+  const pick = (m: Mode) => {
+    setMode(m);
+    try {
+      localStorage.setItem("idonea-mytasks-mode", m);
+    } catch {
+      /* private mode */
+    }
+  };
+
+  useEffect(() => s.ensureMySections(), [me.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const doneIds = useMemo(
+    () => new Set(s.statuses.filter((x) => x.done).map((x) => x.id)),
+    [s.statuses],
+  );
+  const mine = s.tasks.filter(
     (t) => t.assigneeId === me.id && (showDone || !doneIds.has(t.statusId)),
   );
 
-  const bucket = (t: Task) => {
-    if (!t.workDate) return "Sem data";
-    const d = differenceInCalendarDays(parseISO(t.workDate), new Date());
-    if (d < 0) return "Atrasadas";
-    if (d === 0) return "Hoje";
-    if (d <= 7) return "Próximos 7 dias";
-    return "Mais tarde";
-  };
-  const order = ["Atrasadas", "Hoje", "Próximos 7 dias", "Mais tarde", "Sem data"];
-  const groups = order.map((g) => ({
-    g,
-    list: mine
-      .filter((t) => bucket(t) === g)
-      .sort(
-        (a, b) =>
-          Number(b.urgent) - Number(a.urgent) || (a.workDate ?? "").localeCompare(b.workDate ?? ""),
-      ),
-  }));
+  const groups: TaskGroup[] =
+    mode === "secoes"
+      ? layoutMyTasks(mine, s.mySections, s.myPlacements, me.id).map(({ section, tasks }) => ({
+          id: section.id,
+          name: section.name,
+          tasks,
+        }))
+      : DATE_GROUPS.map((g) => ({
+          id: g,
+          name: g,
+          tasks: mine
+            .filter((t) => dateBucket(t) === g)
+            .sort(
+              (a, b) =>
+                Number(b.urgent) - Number(a.urgent) ||
+                (a.workDate ?? "").localeCompare(b.workDate ?? ""),
+            ),
+        })).filter((g) => g.tasks.length);
+
+  const mySectionCount = s.mySections.filter((m) => m.userId === me.id).length;
+
+  const sectionMenu = (g: TaskGroup, i: number) => (
+    <Popover
+      trigger={
+        <button className="icon-btn h-7 w-7" aria-label="Opções da seção">
+          <MoreHorizontal className="h-4 w-4" />
+        </button>
+      }
+    >
+      {(close) => (
+        <div className="w-48 p-1 text-[13px]">
+          <button
+            onClick={() => {
+              const name = prompt("Nome da seção", g.name);
+              if (name?.trim()) s.renameMySection(g.id, name.trim());
+              close();
+            }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+            Renomear
+          </button>
+          {i > 0 && (
+            <button
+              onClick={() => {
+                s.moveMySection(g.id, -1);
+                close();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+            >
+              <ArrowUp className="h-3.5 w-3.5" />
+              Mover para cima
+            </button>
+          )}
+          {i < mySectionCount - 1 && (
+            <button
+              onClick={() => {
+                s.moveMySection(g.id, 1);
+                close();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+            >
+              <ArrowDown className="h-3.5 w-3.5" />
+              Mover para baixo
+            </button>
+          )}
+          {mySectionCount > 1 && (
+            <button
+              onClick={() => {
+                if (
+                  confirm(`Excluir a seção "${g.name}"? As tarefas voltam para a primeira seção.`)
+                )
+                  s.deleteMySection(g.id);
+                close();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-danger hover:bg-danger/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Excluir seção
+            </button>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 md:px-8 py-6 md:py-8">
+    <div className="mx-auto max-w-[1500px] px-4 py-6 md:px-8 md:py-8">
       <PageHeader title="Minhas tarefas" subtitle={`${mine.length} tarefas atribuídas a você`}>
-        <label className="flex items-center gap-2 text-[13px] text-ink-2 mr-2">
+        <label className="mr-2 flex items-center gap-2 text-[13px] text-ink-2">
           <input
             type="checkbox"
             checked={showDone}
@@ -88,10 +168,11 @@ export default function MyTasks() {
           Mostrar concluídas
         </label>
         <Segmented
-          value={view}
-          onChange={setView}
+          value={mode}
+          onChange={pick}
           options={[
-            { value: "lista", label: "Lista", icon: <List className="h-4 w-4" /> },
+            { value: "secoes", label: "Minhas seções", icon: <List className="h-4 w-4" /> },
+            { value: "datas", label: "Por data" },
             {
               value: "calendario",
               label: "Calendário",
@@ -100,36 +181,34 @@ export default function MyTasks() {
           ]}
         />
       </PageHeader>
-      {view === "calendario" ? (
+
+      {mode === "calendario" ? (
         <div className="-mx-4 md:-mx-8">
           <CalendarView tasks={mine} showProject />
         </div>
       ) : (
-        <div className="space-y-5">
-          {groups
-            .filter((x) => x.list.length)
-            .map(({ g, list }) => (
-              <div key={g} className="card overflow-hidden">
-                <div className="flex items-center gap-2 px-4 py-3">
-                  <h3
-                    className={cn(
-                      "text-[14.5px] font-semibold",
-                      g === "Atrasadas" && "text-danger",
-                    )}
-                  >
-                    {g}
-                  </h3>
-                  <span className="text-[12px] text-ink-3 tnum">{list.length}</span>
-                </div>
-                {list.map((t) => (
-                  <Row key={t.id} t={t} />
-                ))}
-              </div>
-            ))}
-          {!mine.length && (
-            <div className="card p-10 text-center text-ink-3">Nenhuma tarefa atribuída a você.</div>
-          )}
-        </div>
+        <TaskTable
+          storageKey="minhas-tarefas"
+          defaultColumns={["workDate", "project", "status", "dueDate", "estimate", "worked"]}
+          groups={groups}
+          worked={worked}
+          onMove={mode === "secoes" ? s.moveMyTask : undefined}
+          groupMenu={mode === "secoes" ? sectionMenu : undefined}
+          onRenameGroup={mode === "secoes" ? s.renameMySection : undefined}
+          emptyText="Nenhuma tarefa atribuída a você."
+          toolbar={
+            mode === "secoes" ? (
+              <button className="btn-outline h-9" onClick={() => s.addMySection("Nova seção")}>
+                <Plus className="h-4 w-4" />
+                Adicionar seção
+              </button>
+            ) : (
+              <span className="mr-auto text-[12.5px] text-ink-3">
+                Agrupado pela data de trabalho. O prazo máximo tem coluna própria.
+              </span>
+            )
+          }
+        />
       )}
     </div>
   );
