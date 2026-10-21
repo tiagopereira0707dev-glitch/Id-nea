@@ -345,7 +345,7 @@ export default function Dashboard() {
           value={String(myUrgent.length)}
           hint={
             me.role === "admin"
-              ? `${teamUrgent.length} urgentes na equipe`
+              ? `${teamUrgent.length} ${teamUrgent.length === 1 ? "urgente" : "urgentes"} na equipe`
               : "Só as atribuídas a você"
           }
           tone="danger"
