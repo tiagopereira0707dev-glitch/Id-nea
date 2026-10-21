@@ -1,26 +1,120 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
-  ArrowRight,
   CalendarCheck2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Flame,
+  Gauge,
   Sparkles,
   TrendingUp,
-  Gauge,
 } from "lucide-react";
-import { addDays, format, isSameDay, isToday, parseISO, startOfWeek } from "date-fns";
+import {
+  addDays,
+  addWeeks,
+  endOfDay,
+  format,
+  isSameDay,
+  isToday,
+  isWithinInterval,
+  parseISO,
+  startOfDay,
+  startOfWeek,
+} from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useMe, useStore } from "@/store/useStore";
 import { cn, entryHours, fmtHM, isOverdue } from "@/lib/utils";
-import { Avatar, AvatarStack, StatusPill, UrgentTag, useNow } from "@/components/common";
+import { Avatar, AvatarStack, Segmented, StatusPill, UrgentTag, useNow } from "@/components/common";
 import { TimerBar } from "@/components/TimerBar";
-import { BarChart } from "@/components/Charts";
+import { BarChart, HBarList } from "@/components/Charts";
 import { DoneToggle, WorkDate } from "@/components/TaskBits";
 import { useWorkedByTask } from "./ProjectPage";
 
-const WEEK_CAPACITY = 40;
+const DAY_CAPACITY = 8;
+const WORK_DAYS = 5;
+
+type PeriodKind = "dia" | "semana";
+interface Period {
+  kind: PeriodKind;
+  start: Date;
+  end: Date; // inclusive
+  capacity: number;
+  label: string;
+}
+
+function makePeriod(kind: PeriodKind, anchor: Date): Period {
+  if (kind === "dia") {
+    const start = startOfDay(anchor);
+    const label = isToday(start) ? "Hoje" : format(start, "EEEE, d 'de' MMM", { locale: ptBR });
+    return { kind, start, end: endOfDay(start), capacity: DAY_CAPACITY, label };
+  }
+  const start = startOfWeek(anchor, { weekStartsOn: 1 });
+  const end = endOfDay(addDays(start, 6));
+  const label = isWithinInterval(new Date(), { start, end })
+    ? "Esta semana"
+    : `${format(start, "d MMM", { locale: ptBR })} – ${format(end, "d MMM", { locale: ptBR })}`;
+  return { kind, start, end, capacity: DAY_CAPACITY * WORK_DAYS, label };
+}
+
+/** Dia / Semana switch with previous / next navigation (used by "my hours" and team capacity). */
+function PeriodSwitch({
+  period,
+  onKind,
+  onShift,
+  onToday,
+}: {
+  period: Period;
+  onKind: (k: PeriodKind) => void;
+  onShift: (dir: -1 | 1) => void;
+  onToday: () => void;
+}) {
+  const current = isWithinInterval(new Date(), { start: period.start, end: period.end });
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Segmented
+        value={period.kind}
+        onChange={onKind}
+        options={[
+          { value: "dia", label: "Dia" },
+          { value: "semana", label: "Semana" },
+        ]}
+      />
+      <div className="flex items-center">
+        <button className="icon-btn" onClick={() => onShift(-1)} aria-label="Período anterior">
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        <span className="min-w-[120px] text-center text-[12.5px] font-medium first-letter:uppercase">
+          {period.label}
+        </span>
+        <button className="icon-btn" onClick={() => onShift(1)} aria-label="Próximo período">
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+      {!current && (
+        <button className="btn-ghost h-8 px-2 text-[12px]" onClick={onToday}>
+          Voltar para hoje
+        </button>
+      )}
+    </div>
+  );
+}
+
+function usePeriod() {
+  const [kind, setKind] = useState<PeriodKind>("semana");
+  const [anchor, setAnchor] = useState(() => new Date());
+  const period = makePeriod(kind, anchor);
+  const switcher = (
+    <PeriodSwitch
+      period={period}
+      onKind={setKind}
+      onShift={(dir) => setAnchor((a) => (kind === "dia" ? addDays(a, dir) : addWeeks(a, dir)))}
+      onToday={() => setAnchor(new Date())}
+    />
+  );
+  return { period, switcher };
+}
 
 function Stat({
   icon,
@@ -52,43 +146,96 @@ function Stat({
         </span>
         <span className="text-[13px] text-ink-2">{label}</span>
       </div>
-      <div className="mt-3 font-display text-[28px] font-semibold tnum leading-none">{value}</div>
+      <div className="mt-3 font-display text-[28px] font-semibold leading-none tnum">{value}</div>
       {hint && <div className="mt-1.5 text-[12px] text-ink-3">{hint}</div>}
     </div>
   );
 }
+
+function CapacityBar({
+  label,
+  value,
+  capacity,
+  tone,
+}: {
+  label: string;
+  value: number;
+  capacity: number;
+  tone: "brand" | "warn" | "neutral";
+}) {
+  return (
+    <div className="grid grid-cols-[76px_1fr_92px] items-center gap-2 text-[12px]">
+      <span className="text-ink-3">{label}</span>
+      <div className="h-2 rounded-full bg-line/70">
+        <div
+          className={cn(
+            "h-full rounded-full",
+            tone === "brand" ? "bg-brand" : tone === "warn" ? "bg-warn" : "bg-ink-3",
+          )}
+          style={{ width: `${Math.min(100, (value / capacity) * 100)}%` }}
+        />
+      </div>
+      <span className="text-right tnum">
+        <b>{fmtHM(value)}</b>
+        <span className="text-ink-3"> / {capacity}h</span>
+      </span>
+    </div>
+  );
+}
+
+const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 
 export default function Dashboard() {
   const me = useMe();
   const s = useStore();
   const now = useNow(30000);
   const worked = useWorkedByTask();
-  const weekStart = startOfWeek(now, { weekStartsOn: 1 });
   const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+  const mine = usePeriod();
+  const teamPeriod = usePeriod();
+  const within = (p: Period) => (iso: string) =>
+    isWithinInterval(parseISO(iso), { start: p.start, end: p.end });
 
+  // ---- KPI cards: personal, same rules as "Minhas tarefas" -------------------
+  // atrasada = data de trabalho já passou; prazo vencido = prazo máx. já passou
   const myEntries = s.entries.filter((e) => e.userId === me.id);
-  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-  const perDay = days.map((d) =>
-    myEntries
-      .filter((e) => isSameDay(parseISO(e.start), d))
-      .reduce((a, e) => a + entryHours(e, now), 0),
-  );
-  const weekHours = perDay.reduce((a, b) => a + b, 0);
-  const todayHours = perDay[days.findIndex((d) => isToday(d))] ?? 0;
+  const weekStart = startOfWeek(now, { weekStartsOn: 1 });
+  const weekHours = myEntries
+    .filter((e) => parseISO(e.start) >= weekStart)
+    .reduce((a, e) => a + entryHours(e, now), 0);
+  const todayHours = myEntries
+    .filter((e) => isToday(parseISO(e.start)))
+    .reduce((a, e) => a + entryHours(e, now), 0);
 
   const myOpen = s.tasks.filter((t) => t.assigneeId === me.id && !doneIds.has(t.statusId));
   const todayTasks = myOpen
     .filter((t) => t.workDate && (isToday(parseISO(t.workDate)) || isOverdue(t.workDate)))
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
-  const scope = me.role === "admin" ? s.tasks : s.tasks.filter((t) => t.assigneeId === me.id);
-  const overdue = scope.filter(
-    (t) =>
-      !doneIds.has(t.statusId) &&
-      (isOverdue(t.dueDate) || (t.workDate && t.dueDate && t.workDate > t.dueDate)),
-  );
-  const urgent = scope.filter((t) => t.urgent && !doneIds.has(t.statusId));
+  const myOverdue = myOpen.filter((t) => isOverdue(t.workDate));
+  const myPastDeadline = myOpen.filter((t) => isOverdue(t.dueDate));
+  const myUrgent = myOpen.filter((t) => t.urgent);
+  const teamUrgent = s.tasks.filter((t) => t.urgent && !doneIds.has(t.statusId));
 
-  // Rule-based risk radar (the AI layer will replace these heuristics with summaries & predictions).
+  // ---- my hours in the selected period ----------------------------------------
+  const inMine = within(mine.period);
+  const periodEntries = myEntries.filter((e) => inMine(e.start));
+  const periodHours = periodEntries.reduce((a, e) => a + entryHours(e, now), 0);
+  const periodDays = Array.from({ length: 7 }, (_, i) => addDays(mine.period.start, i));
+  const byProject = (() => {
+    const m = new Map<string, number>();
+    periodEntries.forEach((e) =>
+      m.set(e.projectId ?? "none", (m.get(e.projectId ?? "none") ?? 0) + entryHours(e, now)),
+    );
+    return [...m.entries()]
+      .map(([id, value]) => {
+        const p = s.projects.find((x) => x.id === id);
+        return { id, label: p?.name ?? "Sem projeto", value, color: p?.color ?? "#8A94A6" };
+      })
+      .sort((a, b) => b.value - a.value);
+  })();
+
+  // ---- risk radar (rules; the AI layer comes later) ----------------------------
+  const scope = me.role === "admin" ? s.tasks : myOpen;
   const risks = useMemo(() => {
     const r: {
       id: string;
@@ -132,19 +279,33 @@ export default function Dashboard() {
     return r.slice(0, 5);
   }, [scope, worked, s.tasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---- team capacity -----------------------------------------------------------
+  // planned = estimates of open tasks whose work date falls in the period;
+  // all open tasks (any week) are reported separately.
+  const tp = teamPeriod.period;
+  const inTeam = within(tp);
   const team = s.users.map((u) => {
-    const h = s.entries
-      .filter((e) => e.userId === u.id && parseISO(e.start) >= weekStart)
+    const logged = s.entries
+      .filter((e) => e.userId === u.id && inTeam(e.start))
       .reduce((a, e) => a + entryHours(e, now), 0);
     const open = s.tasks.filter((t) => t.assigneeId === u.id && !doneIds.has(t.statusId));
-    return { u, h, open: open.length, est: open.reduce((a, t) => a + t.estimateHours, 0) };
+    const planned = open
+      .filter((t) => t.workDate && t.workDate >= ymd(tp.start) && t.workDate <= ymd(tp.end))
+      .reduce((a, t) => a + t.estimateHours, 0);
+    return {
+      u,
+      logged,
+      planned,
+      openCount: open.length,
+      openEst: open.reduce((a, t) => a + t.estimateHours, 0),
+    };
   });
 
   const greeting =
     now.getHours() < 12 ? "Bom dia" : now.getHours() < 18 ? "Boa tarde" : "Boa noite";
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 md:px-8 py-6 md:py-8 space-y-6">
+    <div className="mx-auto max-w-[1400px] space-y-6 px-4 py-6 md:px-8 md:py-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-[13px] text-ink-3 first-letter:uppercase">
@@ -161,7 +322,7 @@ export default function Dashboard() {
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Stat
           icon={<Clock3 className="h-[18px] w-[18px]" />}
-          label="Horas esta semana"
+          label="Minhas horas na semana"
           value={fmtHM(weekHours)}
           hint={`Hoje: ${fmtHM(todayHours)}`}
         />
@@ -173,45 +334,60 @@ export default function Dashboard() {
         />
         <Stat
           icon={<AlertTriangle className="h-[18px] w-[18px]" />}
-          label="Atrasadas / em risco"
-          value={String(overdue.length)}
-          hint={me.role === "admin" ? "Toda a equipe" : "Atribuídas a você"}
+          label="Minhas atrasadas"
+          value={String(myOverdue.length)}
+          hint={`Data de trabalho já passou · ${myPastDeadline.length} com prazo máx. vencido`}
           tone="warn"
         />
         <Stat
           icon={<Flame className="h-[18px] w-[18px]" />}
-          label="Urgentes"
-          value={String(urgent.length)}
-          hint="Etiqueta de prioridade"
+          label="Minhas urgentes"
+          value={String(myUrgent.length)}
+          hint={
+            me.role === "admin"
+              ? `${teamUrgent.length} urgentes na equipe`
+              : "Só as atribuídas a você"
+          }
           tone="danger"
         />
       </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
         <div className="card p-5">
-          <div className="flex items-center justify-between mb-5">
+          <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-[16px] font-semibold">Suas horas na semana</h2>
-              <p className="text-[12.5px] text-ink-3">Total {fmtHM(weekHours)} · meta diária 8h</p>
+              <h2 className="text-[16px] font-semibold">Suas horas</h2>
+              <p className="text-[12.5px] text-ink-3 tnum">
+                Total {fmtHM(periodHours)} de {mine.period.capacity}h ·{" "}
+                <Link to="/horas" className="text-brand hover:underline">
+                  ver registros
+                </Link>
+              </p>
             </div>
-            <Link to="/horas" className="btn-ghost h-8 text-[12.5px]">
-              Ver registros
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            {mine.switcher}
           </div>
-          <BarChart
-            target={8}
-            data={days.map((d, i) => ({
-              label: format(d, "EEE", { locale: ptBR }).replace(".", ""),
-              sub: format(d, "EEEE, d MMM", { locale: ptBR }),
-              value: perDay[i]!,
-              highlight: isToday(d),
-            }))}
-          />
+          {mine.period.kind === "semana" ? (
+            <BarChart
+              target={DAY_CAPACITY}
+              data={periodDays.map((d) => ({
+                label: format(d, "EEE", { locale: ptBR }).replace(".", ""),
+                sub: format(d, "EEEE, d MMM", { locale: ptBR }),
+                value: periodEntries
+                  .filter((e) => isSameDay(parseISO(e.start), d))
+                  .reduce((a, e) => a + entryHours(e, now), 0),
+                highlight: isToday(d),
+              }))}
+            />
+          ) : (
+            <div className="min-h-[228px]">
+              <div className="mb-3 text-[12.5px] text-ink-3">Horas do dia por projeto</div>
+              <HBarList rows={byProject} />
+            </div>
+          )}
         </div>
 
-        <div className="card p-5 flex flex-col">
-          <div className="flex items-center justify-between mb-3">
+        <div className="card flex flex-col p-5">
+          <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[16px] font-semibold">Para hoje</h2>
             <Link to="/minhas-tarefas" className="text-[12.5px] text-brand hover:underline">
               Minhas tarefas
@@ -221,10 +397,13 @@ export default function Dashboard() {
             {todayTasks.slice(0, 6).map((t) => {
               const p = s.projects.find((x) => x.id === t.projectId);
               return (
-                <button
+                <div
                   key={t.id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => s.openTask(t.id)}
-                  className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-hover"
+                  onKeyDown={(e) => e.key === "Enter" && s.openTask(t.id)}
+                  className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-hover"
                 >
                   <DoneToggle task={t} />
                   <span className="min-w-0 flex-1">
@@ -238,7 +417,7 @@ export default function Dashboard() {
                     </span>
                   </span>
                   <StatusPill status={s.statuses.find((x) => x.id === t.statusId)} />
-                </button>
+                </div>
               );
             })}
             {!todayTasks.length && (
@@ -252,7 +431,7 @@ export default function Dashboard() {
 
       <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
         <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
+          <div className="mb-4 flex items-center justify-between">
             <h2 className="text-[16px] font-semibold">Projetos</h2>
             <Link to="/projetos" className="text-[12.5px] text-brand hover:underline">
               Ver todos
@@ -271,7 +450,7 @@ export default function Dashboard() {
                     key={p.id}
                     to="/projetos/$id"
                     params={{ id: p.id }}
-                    className="group rounded-xl border border-line bg-raised/50 p-4 hover:border-brand/50 hover:bg-raised transition-colors"
+                    className="group rounded-xl border border-line bg-raised/50 p-4 transition-colors hover:border-brand/50 hover:bg-raised"
                   >
                     <div className="flex items-center gap-2.5">
                       <span
@@ -313,14 +492,14 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="card p-5 relative overflow-hidden">
+        <div className="card relative overflow-hidden p-5">
           <div className="pointer-events-none absolute -right-16 -top-16 h-48 w-48 rounded-full bg-cyan/15 blur-3xl" />
-          <div className="flex items-center gap-2.5 mb-1">
-            <span className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-cyan to-brand-strong text-white">
+          <div className="mb-1 flex items-center gap-2.5">
+            <span className="grid h-8 w-8 place-items-center rounded-lg bg-linear-to-br from-cyan to-brand-strong text-white">
               <Sparkles className="h-4 w-4" />
             </span>
             <h2 className="text-[16px] font-semibold">Radar de riscos</h2>
-            <span className="chip ml-auto bg-brand/15 text-brand text-[11px]">IA · beta</span>
+            <span className="chip ml-auto bg-brand/15 text-[11px] text-brand">IA · beta</span>
           </div>
           <p className="mb-4 text-[12.5px] text-ink-3">
             Tarefas que podem atrasar, com base em prazo, estimativa e dependências.
@@ -364,33 +543,49 @@ export default function Dashboard() {
 
       {me.role === "admin" && (
         <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-[16px] font-semibold">Capacidade da equipe</h2>
               <p className="text-[12.5px] text-ink-3">
-                Horas registradas na semana × capacidade de {WEEK_CAPACITY}h
+                Planejado = horas estimadas das tarefas com data de trabalho no período · capacidade
+                de {tp.capacity}h
               </p>
             </div>
+            {teamPeriod.switcher}
           </div>
-          <div className="grid gap-x-8 gap-y-4 md:grid-cols-2">
-            {team.map(({ u, h, open, est }) => {
-              const pct = Math.min(100, (h / WEEK_CAPACITY) * 100);
+          <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
+            {team.map(({ u, logged, planned, openCount, openEst }) => {
+              const free = tp.capacity - planned;
+              const over = free < 0;
               return (
-                <div key={u.id} className="flex items-center gap-3">
+                <div key={u.id} className="flex items-start gap-3">
                   <Avatar user={u} size={34} />
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate text-[13.5px] font-medium">{u.name}</span>
-                      <span className="text-[12.5px] tnum">
-                        <b>{fmtHM(h)}</b>
-                        <span className="text-ink-3"> / {WEEK_CAPACITY}h</span>
+                      <span
+                        className={cn(
+                          "text-[12px] font-medium tnum",
+                          over ? "text-warn" : "text-ok",
+                        )}
+                      >
+                        {over ? `${fmtHM(-free)} acima da capacidade` : `${fmtHM(free)} livres`}
                       </span>
                     </div>
-                    <div className="mt-1.5 h-2 rounded-full bg-line/70">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="mt-1 text-[11.5px] text-ink-3 tnum">
-                      {open} tarefas abertas · {fmtHM(est)} estimadas
+                    <CapacityBar
+                      label="Planejado"
+                      value={planned}
+                      capacity={tp.capacity}
+                      tone={over ? "warn" : "brand"}
+                    />
+                    <CapacityBar
+                      label="Registrado"
+                      value={logged}
+                      capacity={tp.capacity}
+                      tone="neutral"
+                    />
+                    <div className="text-[11.5px] text-ink-3 tnum">
+                      Todas as tarefas abertas: {openCount} · {fmtHM(openEst)} estimadas
                     </div>
                   </div>
                 </div>
