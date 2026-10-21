@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
 import { isCloud, supabase } from "@/integrations/supabase/client";
+import { emptyFilters } from "@/lib/seed";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
@@ -41,6 +42,71 @@ function useIsActive() {
     end ? pathname === to : pathname === to || pathname.startsWith(`${to}/`);
 }
 
+/** Saved views (own + shared), like Asana's favourites. */
+function Favorites({
+  onNavigate,
+  isActive,
+}: {
+  onNavigate?: (() => void) | undefined;
+  isActive: (to: string, end?: boolean) => boolean;
+}) {
+  const me = useMe();
+  const views = useStore((s) => s.savedViews);
+  const saveView = useStore((s) => s.saveView);
+  const navigate = useNavigate();
+  const visible = views
+    .filter((v) => v.ownerId === me.id || v.shared)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  const create = () => {
+    const id = saveView({
+      name: "Nova visão",
+      shared: false,
+      filters: emptyFilters(),
+      groupBy: "none",
+      sortBy: "workDate",
+    });
+    onNavigate?.();
+    void navigate({ to: "/visoes/$id", params: { id } });
+  };
+  return (
+    <>
+      <div className="mt-6 flex items-center justify-between px-5">
+        <span className="label">Favoritos</span>
+        <button
+          className="icon-btn h-6 w-6"
+          onClick={create}
+          aria-label="Nova visão filtrada"
+          title="Nova visão filtrada"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      <div className="mt-1.5 space-y-0.5 px-3">
+        {visible.map((v) => (
+          <Link
+            key={v.id}
+            to="/visoes/$id"
+            params={{ id: v.id }}
+            onClick={onNavigate}
+            className={cn(
+              "flex h-8 items-center gap-2.5 rounded-lg px-3 text-[13px] transition-colors",
+              isActive(`/visoes/${v.id}`)
+                ? "bg-hover font-medium text-ink"
+                : "text-ink-2 hover:bg-hover hover:text-ink",
+            )}
+          >
+            <Search className="h-3.5 w-3.5 shrink-0 text-ink-3" />
+            <span className="truncate">{v.name}</span>
+          </Link>
+        ))}
+        {!visible.length && (
+          <p className="px-3 py-1 text-[12px] text-ink-3">Salve filtros como visões.</p>
+        )}
+      </div>
+    </>
+  );
+}
+
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const projects = useStore((s) => s.projects.filter((p) => !p.archived));
   const clients = useStore((s) => s.clients);
@@ -59,7 +125,14 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col">
       <div className="px-5 pt-5 pb-4">
-        <BrandLogo />
+        <Link
+          to="/"
+          onClick={onNavigate}
+          aria-label="Ir para o painel"
+          className="inline-block rounded-lg"
+        >
+          <BrandLogo />
+        </Link>
       </div>
 
       <nav className="px-3 space-y-0.5">
@@ -70,6 +143,8 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         ))}
       </nav>
+
+      <Favorites onNavigate={onNavigate} isActive={isActive} />
 
       <div className="mt-6 px-5 flex items-center justify-between">
         <span className="label">Projetos</span>
@@ -347,14 +422,41 @@ function SearchBox() {
   );
 }
 
+const SIDEBAR_KEY = "idonea-sidebar-collapsed";
+
 export function Layout() {
   const [mobileNav, setMobileNav] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleSidebar = () => {
+    if (window.matchMedia("(max-width: 767px)").matches) return setMobileNav(true);
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, c ? "0" : "1");
+      } catch {
+        /* private mode */
+      }
+      return !c;
+    });
+  };
   const { pathname } = useLocation();
   useEffect(() => useStore.getState().openTask(null), [pathname]);
   return (
     <div className="flex h-full">
-      <aside className="hidden md:block w-[248px] shrink-0 border-r border-line bg-rail">
-        <Sidebar />
+      <aside
+        className={cn(
+          "hidden shrink-0 overflow-hidden border-line bg-rail transition-[width] duration-200 md:block",
+          collapsed ? "w-0 border-r-0" : "w-[248px] border-r",
+        )}
+      >
+        <div className="h-full w-[248px]">
+          <Sidebar />
+        </div>
       </aside>
       {mobileNav && (
         <div className="fixed inset-0 z-50 md:hidden">
@@ -373,11 +475,12 @@ export function Layout() {
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg/80 backdrop-blur px-4 md:px-6">
+        <header className="relative z-30 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-bg/80 backdrop-blur px-4 md:px-6">
           <button
-            className="icon-btn md:hidden"
-            onClick={() => setMobileNav(true)}
-            aria-label="Abrir menu"
+            className="icon-btn"
+            onClick={toggleSidebar}
+            aria-label={collapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}
+            title={collapsed ? "Mostrar barra lateral" : "Ocultar barra lateral"}
           >
             <Menu className="h-5 w-5" />
           </button>

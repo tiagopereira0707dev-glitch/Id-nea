@@ -16,6 +16,7 @@ import { Route as MinhasTarefasRouteImport } from './routes/minhas-tarefas'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as ProjetosIndexRouteImport } from './routes/projetos/index'
 import { Route as ProjetosIdRouteImport } from './routes/projetos/$id'
+import { Route as VisoesIdRouteImport } from './routes/visoes/$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -52,6 +53,11 @@ const ProjetosIdRoute = ProjetosIdRouteImport.update({
   path: '/projetos/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VisoesIdRoute = VisoesIdRouteImport.update({
+  id: '/visoes/$id',
+  path: '/visoes/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -60,6 +66,7 @@ export interface FileRoutesByFullPath {
   '/minhas-tarefas': typeof MinhasTarefasRoute
   '/relatorios': typeof RelatoriosRoute
   '/projetos/$id': typeof ProjetosIdRoute
+  '/visoes/$id': typeof VisoesIdRoute
   '/projetos/': typeof ProjetosIndexRoute
 }
 export interface FileRoutesByTo {
@@ -69,6 +76,7 @@ export interface FileRoutesByTo {
   '/minhas-tarefas': typeof MinhasTarefasRoute
   '/relatorios': typeof RelatoriosRoute
   '/projetos/$id': typeof ProjetosIdRoute
+  '/visoes/$id': typeof VisoesIdRoute
   '/projetos': typeof ProjetosIndexRoute
 }
 export interface FileRoutesById {
@@ -79,6 +87,7 @@ export interface FileRoutesById {
   '/minhas-tarefas': typeof MinhasTarefasRoute
   '/relatorios': typeof RelatoriosRoute
   '/projetos/$id': typeof ProjetosIdRoute
+  '/visoes/$id': typeof VisoesIdRoute
   '/projetos/': typeof ProjetosIndexRoute
 }
 export interface FileRouteTypes {
@@ -90,6 +99,7 @@ export interface FileRouteTypes {
     | '/minhas-tarefas'
     | '/relatorios'
     | '/projetos/$id'
+    | '/visoes/$id'
     | '/projetos/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -99,6 +109,7 @@ export interface FileRouteTypes {
     | '/minhas-tarefas'
     | '/relatorios'
     | '/projetos/$id'
+    | '/visoes/$id'
     | '/projetos'
   id:
     | '__root__'
@@ -108,6 +119,7 @@ export interface FileRouteTypes {
     | '/minhas-tarefas'
     | '/relatorios'
     | '/projetos/$id'
+    | '/visoes/$id'
     | '/projetos/'
   fileRoutesById: FileRoutesById
 }
@@ -118,6 +130,7 @@ export interface RootRouteChildren {
   MinhasTarefasRoute: typeof MinhasTarefasRoute
   RelatoriosRoute: typeof RelatoriosRoute
   ProjetosIdRoute: typeof ProjetosIdRoute
+  VisoesIdRoute: typeof VisoesIdRoute
   ProjetosIndexRoute: typeof ProjetosIndexRoute
 }
 
@@ -172,6 +185,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjetosIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/visoes/$id': {
+      id: '/visoes/$id'
+      path: '/visoes/$id'
+      fullPath: '/visoes/$id'
+      preLoaderRoute: typeof VisoesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -182,6 +202,7 @@ const rootRouteChildren: RootRouteChildren = {
   MinhasTarefasRoute: MinhasTarefasRoute,
   RelatoriosRoute: RelatoriosRoute,
   ProjetosIdRoute: ProjetosIdRoute,
+  VisoesIdRoute: VisoesIdRoute,
   ProjetosIndexRoute: ProjetosIndexRoute,
 }
 export const routeTree = rootRouteImport
