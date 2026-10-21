@@ -1,0 +1,775 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  ChevronDown,
+  Columns3,
+  GripVertical,
+  Plus,
+  RotateCcw,
+  Tag as TagIcon,
+  X,
+} from "lucide-react";
+import { useMe, useStore } from "@/store/useStore";
+import type { Task } from "@/lib/types";
+import { chipStyle, cn, dayLabel, fmtDec, isOverdue } from "@/lib/utils";
+import { Popover, StatusSelect, UrgentTag } from "./common";
+import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
+import { HoursInput } from "./HoursInput";
+
+// ---------------------------------------------------------------------------
+// Columns
+// ---------------------------------------------------------------------------
+
+export type ColumnId =
+  | "workDate"
+  | "dueDate"
+  | "project"
+  | "status"
+  | "assignee"
+  | "tema"
+  | "tags"
+  | "estimate"
+  | "worked";
+
+const COLUMN_DEFS: Record<ColumnId, { label: string; width: number; align?: "right" }> = {
+  workDate: { label: "Data de trabalho", width: 124 },
+  dueDate: { label: "Prazo máx.", width: 112 },
+  project: { label: "Projeto", width: 170 },
+  status: { label: "Status", width: 180 },
+  assignee: { label: "Responsável", width: 160 },
+  tema: { label: "Tema", width: 200 },
+  tags: { label: "Etiquetas", width: 150 },
+  estimate: { label: "Horas", width: 80, align: "right" },
+  worked: { label: "Trabalhado", width: 96, align: "right" },
+};
+
+const NAME_MIN = 220;
+
+interface ColumnPrefs {
+  order: ColumnId[];
+  hidden: ColumnId[];
+  widths: Partial<Record<ColumnId | "name", number>>;
+}
+
+/** Column choice, order and widths, saved per person and per screen. */
+function useColumnPrefs(storageKey: string, defaults: ColumnId[]) {
+  const me = useMe();
+  const key = `idonea-cols:${storageKey}:${me.id}`;
+  const fresh = useCallback(
+    (): ColumnPrefs => ({
+      order: [
+        ...defaults,
+        ...(Object.keys(COLUMN_DEFS) as ColumnId[]).filter((c) => !defaults.includes(c)),
+      ],
+      hidden: (Object.keys(COLUMN_DEFS) as ColumnId[]).filter((c) => !defaults.includes(c)),
+      widths: {},
+    }),
+    [defaults],
+  );
+  const [prefs, setPrefs] = useState<ColumnPrefs>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw) {
+        const saved = JSON.parse(raw) as ColumnPrefs;
+        const known = Object.keys(COLUMN_DEFS) as ColumnId[];
+        const order = [
+          ...saved.order.filter((c) => known.includes(c)),
+          ...known.filter((c) => !saved.order.includes(c)),
+        ];
+        return { ...saved, order };
+      }
+    } catch {
+      /* ignore */
+    }
+    return fresh();
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(prefs));
+    } catch {
+      /* private mode */
+    }
+  }, [key, prefs]);
+  return { prefs, setPrefs, reset: () => setPrefs(fresh()) };
+}
+
+function ColumnsMenu({
+  prefs,
+  setPrefs,
+  reset,
+}: {
+  prefs: ColumnPrefs;
+  setPrefs: (p: ColumnPrefs) => void;
+  reset: () => void;
+}) {
+  const move = (id: ColumnId, dir: -1 | 1) => {
+    const order = [...prefs.order];
+    const i = order.indexOf(id);
+    const j = i + dir;
+    if (j < 0 || j >= order.length) return;
+    [order[i], order[j]] = [order[j]!, order[i]!];
+    setPrefs({ ...prefs, order });
+  };
+  return (
+    <Popover
+      align="right"
+      trigger={
+        <button className="btn-outline h-9">
+          <Columns3 className="h-4 w-4" />
+          Colunas
+        </button>
+      }
+    >
+      {() => (
+        <div className="w-64 p-1.5">
+          <div className="label px-2 pb-1.5 pt-1">Colunas visíveis</div>
+          {prefs.order.map((id, i) => {
+            const on = !prefs.hidden.includes(id);
+            return (
+              <div
+                key={id}
+                className="group flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+              >
+                <button
+                  onClick={() =>
+                    setPrefs({
+                      ...prefs,
+                      hidden: on ? [...prefs.hidden, id] : prefs.hidden.filter((h) => h !== id),
+                    })
+                  }
+                  className="flex flex-1 items-center gap-2 text-left text-[13px]"
+                >
+                  <span
+                    className={cn(
+                      "grid h-4 w-4 place-items-center rounded border",
+                      on ? "border-brand-strong bg-brand-strong" : "border-line",
+                    )}
+                  >
+                    {on && <Check className="h-3 w-3 text-white" />}
+                  </span>
+                  {COLUMN_DEFS[id].label}
+                </button>
+                <button
+                  disabled={i === 0}
+                  onClick={() => move(id, -1)}
+                  className="text-ink-3 opacity-0 group-hover:opacity-100 hover:text-ink disabled:opacity-0"
+                  aria-label="Mover para cima"
+                >
+                  <ArrowUp className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  disabled={i === prefs.order.length - 1}
+                  onClick={() => move(id, 1)}
+                  className="text-ink-3 opacity-0 group-hover:opacity-100 hover:text-ink disabled:opacity-0"
+                  aria-label="Mover para baixo"
+                >
+                  <ArrowDown className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            );
+          })}
+          <div className="mt-1 border-t border-line pt-1">
+            <button
+              onClick={reset}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-ink-2 hover:bg-hover"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Restaurar padrão
+            </button>
+          </div>
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Editable cells
+// ---------------------------------------------------------------------------
+
+function DateCell({
+  value,
+  onChange,
+  tone,
+}: {
+  value: string | null;
+  onChange: (v: string | null) => void;
+  tone?: "today-ok" | "late" | undefined;
+}) {
+  const label = dayLabel(value);
+  return (
+    <Popover
+      trigger={
+        <button
+          className={cn(
+            "flex h-7 w-full items-center gap-1.5 truncate rounded-md px-1.5 text-left text-[13px] hover:bg-hover",
+            !label && "text-ink-3/0 hover:text-ink-3",
+            tone === "today-ok" && "font-medium text-ok",
+            tone === "late" && "text-danger",
+          )}
+        >
+          {tone === "late" && label && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
+          {label || "Definir"}
+        </button>
+      }
+    >
+      {(close) => (
+        <div className="w-56 space-y-2 p-3">
+          <input
+            type="date"
+            autoFocus
+            value={value ?? ""}
+            onChange={(e) => {
+              onChange(e.target.value || null);
+              close();
+            }}
+            className="input"
+          />
+          {value && (
+            <button
+              onClick={() => {
+                onChange(null);
+                close();
+              }}
+              className="btn-ghost h-8 w-full"
+            >
+              <X className="h-3.5 w-3.5" />
+              Limpar data
+            </button>
+          )}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+export function TaskTagsCell({ task }: { task: Task }) {
+  const tags = useStore((s) => s.tags);
+  const updateTask = useStore((s) => s.updateTask);
+  const current = task.tagIds ?? [];
+  return (
+    <Popover
+      trigger={
+        <button className="flex h-7 w-full min-w-0 items-center gap-1 overflow-hidden rounded-md px-1 hover:bg-hover">
+          {current.length ? (
+            current.map((id) => {
+              const t = tags.find((x) => x.id === id);
+              return t ? (
+                <span key={id} className="chip h-5 shrink-0 text-[11px]" style={chipStyle(t.color)}>
+                  {t.name}
+                </span>
+              ) : null;
+            })
+          ) : (
+            <TagIcon className="h-3.5 w-3.5 text-ink-3 opacity-0 group-hover/row:opacity-100" />
+          )}
+        </button>
+      }
+    >
+      {() => (
+        <div className="w-52 p-1">
+          {tags.map((t) => {
+            const on = current.includes(t.id);
+            return (
+              <button
+                key={t.id}
+                onClick={() =>
+                  updateTask(task.id, {
+                    tagIds: on ? current.filter((x) => x !== t.id) : [...current, t.id],
+                  })
+                }
+                className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-hover"
+              >
+                <span
+                  className={cn(
+                    "grid h-4 w-4 place-items-center rounded border",
+                    on ? "border-brand-strong bg-brand-strong" : "border-line",
+                  )}
+                >
+                  {on && <Check className="h-3 w-3 text-white" />}
+                </span>
+                <span className="h-2 w-2 rounded-full" style={{ background: t.color }} />
+                {t.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+function Cell({ task, col, worked }: { task: Task; col: ColumnId; worked: number }) {
+  const updateTask = useStore((s) => s.updateTask);
+  const project = useStore((s) => s.projects.find((p) => p.id === task.projectId));
+  const done = useTaskDone(task);
+  switch (col) {
+    case "workDate":
+      return (
+        <DateCell
+          value={task.workDate}
+          onChange={(v) => updateTask(task.id, { workDate: v })}
+          tone={
+            done
+              ? undefined
+              : dayLabel(task.workDate) === "Hoje"
+                ? "today-ok"
+                : isOverdue(task.workDate)
+                  ? "late"
+                  : undefined
+          }
+        />
+      );
+    case "dueDate": {
+      const late =
+        !done &&
+        !!task.dueDate &&
+        (isOverdue(task.dueDate) || (!!task.workDate && task.workDate > task.dueDate));
+      return (
+        <DateCell
+          value={task.dueDate}
+          onChange={(v) => updateTask(task.id, { dueDate: v })}
+          tone={late ? "late" : undefined}
+        />
+      );
+    }
+    case "project":
+      return (
+        <span className="flex min-w-0 items-center gap-2 px-1.5 text-[13px]">
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+            style={{ background: project?.color }}
+          />
+          <span className="truncate">{project?.name}</span>
+        </span>
+      );
+    case "status":
+      return (
+        <StatusSelect
+          value={task.statusId}
+          onChange={(v) => updateTask(task.id, { statusId: v })}
+        />
+      );
+    case "assignee":
+      return <AssigneePicker task={task} />;
+    case "tema":
+      return <span className="truncate px-1.5 text-[13px] text-ink-2">{task.tema}</span>;
+    case "tags":
+      return <TaskTagsCell task={task} />;
+    case "estimate":
+      return (
+        <HoursInput
+          value={task.estimateHours}
+          onChange={(v) => updateTask(task.id, { estimateHours: v })}
+        />
+      );
+    case "worked": {
+      const over = task.estimateHours > 0 && worked > task.estimateHours;
+      return (
+        <span
+          className={cn(
+            "w-full px-1 text-right tnum text-[13px]",
+            over ? "font-medium text-warn" : worked ? "text-ink" : "text-ink-3",
+          )}
+          title={over ? "Acima da estimativa" : undefined}
+        >
+          {worked ? fmtDec(worked) : "—"}
+        </span>
+      );
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Table
+// ---------------------------------------------------------------------------
+
+export interface TaskGroup {
+  id: string;
+  name: string;
+  tasks: Task[];
+  color?: string | undefined;
+}
+
+export function TaskTable({
+  storageKey,
+  defaultColumns,
+  groups,
+  worked,
+  onMove,
+  onAddTask,
+  groupMenu,
+  onRenameGroup,
+  toolbar,
+  emptyText = "Nenhuma tarefa.",
+}: {
+  storageKey: string;
+  defaultColumns: ColumnId[];
+  groups: TaskGroup[];
+  worked: Map<string, number>;
+  /** enables drag and drop; beforeId null = end of group */
+  onMove?: ((taskId: string, groupId: string, beforeId: string | null) => void) | undefined;
+  onAddTask?: ((groupId: string, name: string) => void) | undefined;
+  groupMenu?: ((group: TaskGroup, index: number) => ReactNode) | undefined;
+  onRenameGroup?: ((groupId: string, name: string) => void) | undefined;
+  toolbar?: ReactNode;
+  emptyText?: string;
+}) {
+  const { prefs, setPrefs, reset } = useColumnPrefs(storageKey, defaultColumns);
+  const cols = prefs.order.filter((c) => !prefs.hidden.includes(c));
+  const width = (c: ColumnId | "name") =>
+    prefs.widths[c] ?? (c === "name" ? 300 : COLUMN_DEFS[c].width);
+  const template = [
+    `minmax(${NAME_MIN}px, ${width("name")}px)`,
+    ...cols.map((c) => `${width(c)}px`),
+    "minmax(0,1fr)",
+  ].join(" ");
+  const minWidth = Math.max(NAME_MIN, width("name")) + cols.reduce((a, c) => a + width(c), 0) + 24;
+
+  // column resize
+  const drag = useRef<{ col: ColumnId | "name"; x: number; w: number } | null>(null);
+  const startResize = (col: ColumnId | "name", e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    drag.current = { col, x: e.clientX, w: width(col) };
+    const onMove = (ev: MouseEvent) => {
+      const d = drag.current;
+      if (!d) return;
+      const w = Math.max(d.col === "name" ? NAME_MIN : 64, d.w + ev.clientX - d.x);
+      setPrefs({ ...prefsRef.current, widths: { ...prefsRef.current.widths, [d.col]: w } });
+    };
+    const onUp = () => {
+      drag.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+
+  const estimateIdx = cols.indexOf("estimate");
+  const workedIdx = cols.indexOf("worked");
+  // the "TOT" label sits in the column just before the first hours column
+  const firstHours = [estimateIdx, workedIdx].filter((i) => i >= 0).sort((a, b) => a - b)[0];
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-end gap-2">
+        {toolbar}
+        <ColumnsMenu prefs={prefs} setPrefs={setPrefs} reset={reset} />
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <div style={{ minWidth }}>
+          <div
+            className="sticky top-0 z-10 grid h-10 items-center border-b border-line bg-raised/60 text-[12px] font-medium text-ink-3"
+            style={{ gridTemplateColumns: template }}
+          >
+            <HeaderCell label="Nome" className="pl-12" onResize={(e) => startResize("name", e)} />
+            {cols.map((c) => (
+              <HeaderCell
+                key={c}
+                label={COLUMN_DEFS[c].label}
+                className={COLUMN_DEFS[c].align === "right" ? "justify-end text-right" : ""}
+                onResize={(e) => startResize(c, e)}
+              />
+            ))}
+            <div />
+          </div>
+          {groups.map((g, i) => (
+            <Group
+              key={g.id}
+              group={g}
+              index={i}
+              cols={cols}
+              template={template}
+              worked={worked}
+              onMove={onMove}
+              onAddTask={onAddTask}
+              menu={groupMenu?.(g, i)}
+              onRename={onRenameGroup}
+              totLabelIdx={firstHours === undefined ? -1 : firstHours}
+            />
+          ))}
+          {!groups.some((g) => g.tasks.length) && !onAddTask && (
+            <p className="px-5 py-10 text-center text-[13px] text-ink-3">{emptyText}</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function HeaderCell({
+  label,
+  className,
+  onResize,
+}: {
+  label: string;
+  className?: string;
+  onResize: (e: React.MouseEvent) => void;
+}) {
+  return (
+    <div
+      className={cn(
+        "relative flex h-full items-center truncate border-r border-line/60 px-2.5",
+        className,
+      )}
+    >
+      <span className="truncate">{label}</span>
+      <span
+        onMouseDown={onResize}
+        className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-brand/40"
+        title="Arraste para ajustar a largura"
+      />
+    </div>
+  );
+}
+
+function Group({
+  group,
+  index,
+  cols,
+  template,
+  worked,
+  onMove,
+  onAddTask,
+  menu,
+  onRename,
+  totLabelIdx,
+}: {
+  group: TaskGroup;
+  index: number;
+  cols: ColumnId[];
+  template: string;
+  worked: Map<string, number>;
+  onMove?: ((taskId: string, groupId: string, beforeId: string | null) => void) | undefined;
+  onAddTask?: ((groupId: string, name: string) => void) | undefined;
+  menu: ReactNode;
+  onRename?: ((groupId: string, name: string) => void) | undefined;
+  totLabelIdx: number;
+}) {
+  const me = useMe();
+  const [open, setOpen] = useState(true);
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(group.name);
+  const [adding, setAdding] = useState("");
+  const [dropAt, setDropAtState] = useState<string | null | undefined>(undefined);
+  // the drop handler reads the ref: dragover and drop can fire before React re-renders
+  const dropRef = useRef<string | null | undefined>(undefined);
+  const setDropAt = (v: string | null | undefined) => {
+    dropRef.current = v;
+    setDropAtState(v);
+  };
+  useEffect(() => setName(group.name), [group.name]);
+
+  const totals = useMemo(
+    () => ({
+      estimate: group.tasks.reduce((a, t) => a + t.estimateHours, 0),
+      worked: group.tasks.reduce((a, t) => a + (worked.get(t.id) ?? 0), 0),
+    }),
+    [group.tasks, worked],
+  );
+
+  const drop = (e: React.DragEvent) => {
+    if (!onMove) return;
+    e.preventDefault();
+    const id = e.dataTransfer.getData("text/task");
+    if (id) onMove(id, group.id, dropRef.current ?? null);
+    setDropAt(undefined);
+  };
+
+  return (
+    <div
+      onDragOver={(e) => onMove && e.preventDefault()}
+      onDrop={drop}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(undefined);
+      }}
+    >
+      <div
+        className={cn("group flex items-center gap-2 px-2 pb-1.5", index === 0 ? "pt-4" : "pt-6")}
+      >
+        <button
+          onClick={() => setOpen(!open)}
+          className="icon-btn h-7 w-7"
+          aria-label={open ? "Recolher" : "Expandir"}
+        >
+          <ChevronDown className={cn("h-4 w-4 transition-transform", !open && "-rotate-90")} />
+        </button>
+        {group.color && (
+          <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: group.color }} />
+        )}
+        {editing && onRename ? (
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => {
+              onRename(group.id, name.trim() || group.name);
+              setEditing(false);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+            className="input h-8 w-72 font-display text-[15px] font-semibold"
+          />
+        ) : (
+          <h3
+            onDoubleClick={() => onRename && setEditing(true)}
+            className={cn("text-[15px] font-semibold", onRename && "cursor-text")}
+          >
+            {group.name}
+          </h3>
+        )}
+        <span className="text-[12px] text-ink-3 tnum">{group.tasks.length}</span>
+        {menu && (
+          <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100">{menu}</div>
+        )}
+      </div>
+
+      {open && (
+        <>
+          {group.tasks.map((t) => (
+            <Row
+              key={t.id}
+              task={t}
+              cols={cols}
+              template={template}
+              worked={worked.get(t.id) ?? 0}
+              draggable={!!onMove}
+              dropBefore={dropAt === t.id}
+              onDragOver={(e) => {
+                if (!onMove) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setDropAt(t.id);
+              }}
+            />
+          ))}
+          <div
+            onDragOver={(e) => {
+              if (!onMove) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setDropAt(null);
+            }}
+            className={cn(
+              "relative grid h-10 items-center border-b border-line/60 text-[13px]",
+              dropAt === null &&
+                "before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-brand",
+            )}
+            style={{ gridTemplateColumns: template }}
+          >
+            <div className="flex items-center gap-2 pl-12 pr-3">
+              {onAddTask && (
+                <>
+                  <Plus className="h-4 w-4 shrink-0 text-ink-3" />
+                  <input
+                    value={adding}
+                    onChange={(e) => setAdding(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && adding.trim()) {
+                        onAddTask(group.id, adding.trim());
+                        setAdding("");
+                      }
+                    }}
+                    placeholder="Adicionar uma tarefa"
+                    className="w-full bg-transparent outline-none placeholder:text-ink-3"
+                    aria-label={`Adicionar tarefa em ${group.name} (${me.name})`}
+                  />
+                </>
+              )}
+            </div>
+            {cols.map((c, i) => (
+              <div key={c} className="px-2.5 text-right">
+                {c === "estimate" ? (
+                  <span className="font-semibold tnum">{fmtDec(totals.estimate)}</span>
+                ) : c === "worked" ? (
+                  <span
+                    className={cn(
+                      "font-semibold tnum",
+                      totals.estimate > 0 && totals.worked > totals.estimate
+                        ? "text-warn"
+                        : "text-ink-2",
+                    )}
+                  >
+                    {fmtDec(totals.worked)}
+                  </span>
+                ) : i === totLabelIdx - 1 ? (
+                  <span className="text-[11px] font-semibold tracking-wider text-ink-3">TOT</span>
+                ) : null}
+              </div>
+            ))}
+            <div />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Row({
+  task,
+  cols,
+  template,
+  worked,
+  draggable,
+  dropBefore,
+  onDragOver,
+}: {
+  task: Task;
+  cols: ColumnId[];
+  template: string;
+  worked: number;
+  draggable: boolean;
+  dropBefore: boolean;
+  onDragOver: (e: React.DragEvent) => void;
+}) {
+  const openTask = useStore((s) => s.openTask);
+  const done = useTaskDone(task);
+  return (
+    <div
+      draggable={draggable}
+      onDragStart={(e) => {
+        e.dataTransfer.setData("text/task", task.id);
+        e.dataTransfer.effectAllowed = "move";
+      }}
+      onDragOver={onDragOver}
+      onClick={() => openTask(task.id)}
+      className={cn(
+        "group/row relative grid h-11 cursor-pointer items-center border-b border-line/60 text-[13.5px] hover:bg-hover/60",
+        dropBefore &&
+          "before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-brand",
+      )}
+      style={{ gridTemplateColumns: template }}
+    >
+      <div className="flex h-full min-w-0 items-center gap-2 border-r border-line/60 pl-2 pr-3">
+        <GripVertical
+          className={cn(
+            "h-4 w-4 shrink-0 text-ink-3 opacity-0",
+            draggable && "cursor-grab group-hover/row:opacity-100",
+          )}
+        />
+        <DoneToggle task={task} />
+        <span className={cn("truncate", done && "text-ink-3 line-through")}>{task.name}</span>
+        {task.urgent && <UrgentTag small />}
+        <TaskMeta task={task} />
+      </div>
+      {cols.map((c) => (
+        <div
+          key={c}
+          className="flex h-full min-w-0 items-center border-r border-line/60 px-1"
+          onClick={(e) => c !== "project" && c !== "tema" && c !== "worked" && e.stopPropagation()}
+        >
+          <Cell task={task} col={c} worked={worked} />
+        </div>
+      ))}
+      <div />
+    </div>
+  );
+}

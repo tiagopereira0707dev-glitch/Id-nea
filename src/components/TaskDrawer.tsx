@@ -14,6 +14,7 @@ import {
   Check,
   Clock3,
   AlertTriangle,
+  Tag as TagIcon,
 } from "lucide-react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -23,6 +24,7 @@ import { Avatar, Popover, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { HoursInput } from "./HoursInput";
 import { Attachments } from "./Attachments";
+import { TaskTagsCell } from "./TaskTable";
 
 function Field({
   label,
@@ -256,6 +258,11 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 onChange={(v) => up({ estimateHours: v })}
                 className="input h-8 w-28 text-left"
               />
+            </Field>
+            <Field label="Etiquetas" icon={<TagIcon className="h-3.5 w-3.5" />}>
+              <div className="w-full max-w-[320px]">
+                <TaskTagsCell task={task} />
+              </div>
             </Field>
             <Field label="Depende de" icon={<Link2 className="h-3.5 w-3.5" />}>
               <div className="flex flex-wrap items-center gap-1.5">

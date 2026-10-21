@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
@@ -139,7 +139,13 @@ function SectionBlock({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(section.name);
   const [adding, setAdding] = useState("");
-  const [dragOver, setDragOver] = useState<string | null | undefined>(undefined); // undefined = no drag; null = end
+  const [dragOver, setDragOverState] = useState<string | null | undefined>(undefined); // undefined = no drag; null = end
+  // read by the drop handler: dragover and drop can fire before React re-renders
+  const dragOverRef = useRef<string | null | undefined>(undefined);
+  const setDragOver = (v: string | null | undefined) => {
+    dragOverRef.current = v;
+    setDragOverState(v);
+  };
 
   const totalEst = tasks.reduce((a, t) => a + t.estimateHours, 0);
   const totalWorked = tasks.reduce((a, t) => a + (worked.get(t.id) ?? 0), 0);
@@ -147,7 +153,7 @@ function SectionBlock({
   const drop = (e: React.DragEvent) => {
     e.preventDefault();
     const id = e.dataTransfer.getData("text/task");
-    if (id) s.moveTask(id, section.id, dragOver ?? null);
+    if (id) s.moveTask(id, section.id, dragOverRef.current ?? null);
     setDragOver(undefined);
   };
 
