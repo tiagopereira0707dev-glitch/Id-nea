@@ -1,4 +1,13 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { Check, Flame, X } from "lucide-react";
 import { useStore } from "@/store/useStore";
 import type { Status, User } from "@/lib/types";
@@ -23,7 +32,11 @@ export function useClickOutside(
 ) {
   useEffect(() => {
     if (!active) return;
-    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && cb();
+    const h = (e: MouseEvent) =>
+      ref.current &&
+      !ref.current.contains(e.target as Node) &&
+      !(e.target as Element).closest?.("[data-popover]") &&
+      cb();
     const k = (e: KeyboardEvent) => e.key === "Escape" && cb();
     document.addEventListener("mousedown", h);
     document.addEventListener("keydown", k);
@@ -258,6 +271,11 @@ export function UrgentTag({ small }: { small?: boolean }) {
 
 /* ---------- overlays ---------- */
 
+/**
+ * Dropdown rendered in a portal with fixed positioning, so it is never clipped by
+ * cards or scroll containers. Opens below the trigger, or above when there is no room,
+ * and stays inside the viewport horizontally.
+ */
 export function Popover({
   trigger,
   children,
@@ -270,10 +288,60 @@ export function Popover({
   className?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useClickOutside(ref, () => setOpen(false), open);
+  const anchor = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const close = useCallback(() => setOpen(false), []);
+
+  const place = useCallback(() => {
+    const a = anchor.current?.getBoundingClientRect();
+    const p = panel.current;
+    if (!a || !p) return;
+    const gap = 6;
+    const margin = 8;
+    const w = p.offsetWidth;
+    const h = p.scrollHeight;
+    const below = window.innerHeight - a.bottom - gap - margin;
+    const above = a.top - gap - margin;
+    const up = h > below && above > below;
+    const maxHeight = Math.max(160, up ? above : below);
+    const top = up ? Math.max(margin, a.top - gap - Math.min(h, maxHeight)) : a.bottom + gap;
+    let left = align === "right" ? a.right - w : a.left;
+    left = Math.min(Math.max(margin, left), window.innerWidth - w - margin);
+    setPos({ top, left, maxHeight });
+  }, [align]);
+
+  useLayoutEffect(() => {
+    if (!open) return setPos(null);
+    place();
+    const onMove = () => place();
+    window.addEventListener("resize", onMove);
+    window.addEventListener("scroll", onMove, true);
+    return () => {
+      window.removeEventListener("resize", onMove);
+      window.removeEventListener("scroll", onMove, true);
+    };
+  }, [open, place]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      // clicks inside this panel (or a popover nested in it) stop at the panel's onMouseDown
+      if (anchor.current?.contains(t) || panel.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
   return (
-    <div ref={ref} className={cn("relative inline-flex", className)}>
+    <div ref={anchor} className={cn("relative inline-flex", className)}>
       <div
         onClick={(e) => {
           e.stopPropagation();
@@ -283,17 +351,26 @@ export function Popover({
       >
         {trigger}
       </div>
-      {open && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className={cn(
-            "absolute top-full z-50 mt-1.5 rounded-xl border border-line bg-raised shadow-pop animate-fade-in",
-            align === "right" ? "right-0" : "left-0",
-          )}
-        >
-          {children(() => setOpen(false))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={panel}
+            data-popover=""
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            style={{
+              position: "fixed",
+              top: pos?.top ?? -9999,
+              left: pos?.left ?? -9999,
+              maxHeight: pos?.maxHeight,
+              visibility: pos ? "visible" : "hidden",
+            }}
+            className="z-[80] overflow-y-auto rounded-xl border border-line bg-raised text-ink shadow-pop animate-fade-in"
+          >
+            {children(close)}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
