@@ -2,6 +2,10 @@
 // Dates are relative to "today" so the demo always shows overdue / today / upcoming work.
 import { addDays, format, setHours, setMinutes, startOfDay } from "date-fns";
 import type {
+  MyPlacement,
+  MySection,
+  SavedView,
+  ViewFilters,
   Activity,
   Client,
   Comment,
@@ -121,6 +125,7 @@ const t = (p: Partial<Task> & Pick<Task, "projectId" | "sectionId" | "name">): T
   description: "",
   subtasks: [],
   dependsOn: [],
+  tagIds: [],
   order: n,
   createdAt: at(-10, 9),
   ...p,
@@ -131,6 +136,7 @@ export const seedTasks: Task[] = [
     projectId: "p-dc4all",
     sectionId: "s-identidade",
     name: "Certificado",
+    tagIds: ["tg-design"],
     tema: "Curso Data Center Fundamentos",
     assigneeId: "u-marcelly",
     workDate: day(0),
@@ -164,6 +170,7 @@ export const seedTasks: Task[] = [
     projectId: "p-dc4all",
     sectionId: "s-posts",
     name: "Post solicitado",
+    tagIds: ["tg-redacao"],
     tema: "Out - Update - Redata e o custo dos data centers",
     assigneeId: "u-bruno",
     workDate: day(0),
@@ -488,3 +495,69 @@ export const seedNotifications: Notification[] = [
     createdAt: at(-2, 16, 0),
   },
 ];
+
+// ---- Minhas tarefas: personal sections (Bruno's routine from the Asana screenshot) ----
+
+export const seedMySections: MySection[] = [
+  { id: "ms-1", userId: "u-marcelo", name: "Hoje", order: 0 },
+  { id: "ms-2", userId: "u-marcelo", name: "Em andamento", order: 1 },
+  { id: "ms-3", userId: "u-marcelo", name: "A fazer amanhã", order: 2 },
+  { id: "ms-4", userId: "u-marcelo", name: "Mais tarde", order: 3 },
+];
+
+export const seedMyPlacements: MyPlacement[] = [
+  { userId: "u-marcelo", taskId: "t-11", sectionId: "ms-1", order: 0 },
+  { userId: "u-marcelo", taskId: "t-9", sectionId: "ms-2", order: 0 },
+  { userId: "u-marcelo", taskId: "t-17", sectionId: "ms-4", order: 0 },
+];
+
+// ---- Saved views (Asana "filtered views") ----
+
+const anyDate = { mode: "any", from: null, to: null } as const;
+const filters = (f: Partial<ViewFilters>): ViewFilters => ({
+  assigneeIds: [],
+  projectIds: [],
+  clientIds: [],
+  statusIds: [],
+  tagIds: [],
+  workDate: { ...anyDate },
+  dueDate: { ...anyDate },
+  urgentOnly: false,
+  includeDone: false,
+  ...f,
+});
+
+export const seedSavedViews: SavedView[] = [
+  {
+    id: "v-aprovacao",
+    ownerId: "u-marcelo",
+    name: "Aprovação / Cobrar",
+    shared: true,
+    order: 0,
+    filters: filters({ statusIds: ["st-aprovacao", "st-cobrar"] }),
+    groupBy: "project",
+    sortBy: "workDate",
+  },
+  {
+    id: "v-alessandra",
+    ownerId: "u-marcelo",
+    name: "Alessandra",
+    shared: true,
+    order: 1,
+    filters: filters({ assigneeIds: ["u-alessandra"] }),
+    groupBy: "none",
+    sortBy: "workDate",
+  },
+  {
+    id: "v-bruno",
+    ownerId: "u-marcelo",
+    name: "Bruno",
+    shared: true,
+    order: 2,
+    filters: filters({ assigneeIds: ["u-bruno"] }),
+    groupBy: "none",
+    sortBy: "workDate",
+  },
+];
+
+export const emptyFilters = () => filters({});

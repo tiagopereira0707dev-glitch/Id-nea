@@ -11,6 +11,9 @@ import type {
   Client,
   Comment,
   Invite,
+  MyPlacement,
+  MySection,
+  SavedView,
   Notification,
   Project,
   Section,
@@ -24,6 +27,7 @@ import * as seed from "@/lib/seed";
 import { remote, type Snapshot } from "@/lib/db";
 import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, uid } from "@/lib/utils";
+import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
 
 type NewEntry = Pick<TimeEntry, "description" | "projectId" | "taskId" | "tagIds">;
 
@@ -43,6 +47,9 @@ interface State {
   comments: Comment[];
   activity: Activity[];
   notifications: Notification[];
+  mySections: MySection[];
+  myPlacements: MyPlacement[];
+  savedViews: SavedView[];
   openTaskId: string | null;
 
   // session / sync
@@ -90,6 +97,18 @@ interface State {
   updateEntry: (id: string, patch: Partial<TimeEntry>) => boolean;
   deleteEntry: (id: string) => boolean;
 
+  // minhas tarefas
+  ensureMySections: () => void;
+  addMySection: (name: string) => void;
+  renameMySection: (id: string, name: string) => void;
+  deleteMySection: (id: string) => void;
+  moveMySection: (id: string, dir: -1 | 1) => void;
+  moveMyTask: (taskId: string, sectionId: string, beforeId: string | null) => void;
+
+  // saved views
+  saveView: (v: Omit<SavedView, "id" | "ownerId" | "order"> & { id?: string }) => string;
+  deleteView: (id: string) => void;
+
   markNotificationsRead: () => void;
   resetDemo: () => void;
 }
@@ -110,6 +129,9 @@ const demoData = () => ({
   comments: seed.seedComments,
   activity: seed.seedActivity,
   notifications: seed.seedNotifications,
+  mySections: seed.seedMySections,
+  myPlacements: seed.seedMyPlacements,
+  savedViews: seed.seedSavedViews,
 });
 
 const emptyData = () => ({
@@ -125,6 +147,9 @@ const emptyData = () => ({
   comments: [] as Comment[],
   activity: [] as Activity[],
   notifications: [] as Notification[],
+  mySections: [] as MySection[],
+  myPlacements: [] as MyPlacement[],
+  savedViews: [] as SavedView[],
 });
 
 /** Error handler for failed writes; installed by the sync layer (toast + reload). */
@@ -281,6 +306,7 @@ export const useStore = create<State>()(
             description: "",
             subtasks: [],
             dependsOn: [],
+            tagIds: [],
             attachments: [],
             order: Date.now(),
             createdAt: now(),
@@ -558,6 +584,110 @@ export const useStore = create<State>()(
           return true;
         },
 
+        ensureMySections: () => {
+          const userId = get().currentUserId;
+          if (!userId || get().mySections.some((m) => m.userId === userId)) return;
+          const created = DEFAULT_MY_SECTIONS.map((name, order) => ({
+            id: uid(),
+            userId,
+            name,
+            order,
+          }));
+          set((s) => ({ mySections: [...s.mySections, ...created] }));
+          created.forEach((m) => push(() => remote.upsertMySection(m)));
+        },
+        addMySection: (name) => {
+          const userId = get().currentUserId;
+          const section: MySection = {
+            id: uid(),
+            userId,
+            name,
+            order: get().mySections.filter((m) => m.userId === userId).length,
+          };
+          set((s) => ({ mySections: [...s.mySections, section] }));
+          push(() => remote.upsertMySection(section));
+        },
+        renameMySection: (id, name) => {
+          const section = get().mySections.find((m) => m.id === id);
+          if (!section) return;
+          const next = { ...section, name };
+          set((s) => ({ mySections: s.mySections.map((m) => (m.id === id ? next : m)) }));
+          push(() => remote.upsertMySection(next));
+        },
+        deleteMySection: (id) => {
+          const userId = get().currentUserId;
+          if (get().mySections.filter((m) => m.userId === userId).length <= 1) return;
+          // its tasks fall back to the first section (unplaced tasks live there)
+          set((s) => ({
+            mySections: s.mySections.filter((m) => m.id !== id),
+            myPlacements: s.myPlacements.filter((p) => p.sectionId !== id),
+          }));
+          push(() => remote.deleteMySection(id));
+        },
+        moveMySection: (id, dir) => {
+          const userId = get().currentUserId;
+          const list = get()
+            .mySections.filter((m) => m.userId === userId)
+            .sort((a, b) => a.order - b.order);
+          const i = list.findIndex((m) => m.id === id);
+          const j = i + dir;
+          if (i < 0 || j < 0 || j >= list.length) return;
+          [list[i], list[j]] = [list[j]!, list[i]!];
+          const reordered = list.map((m, k) => ({ ...m, order: k }));
+          const byId = new Map(reordered.map((m) => [m.id, m]));
+          set((s) => ({ mySections: s.mySections.map((m) => byId.get(m.id) ?? m) }));
+          push(() => remote.reorderMySections(reordered));
+        },
+        moveMyTask: (taskId, sectionId, beforeId) => {
+          const s = get();
+          const userId = s.currentUserId;
+          const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+          const mine = s.tasks.filter((t) => t.assigneeId === userId && !doneIds.has(t.statusId));
+          const layout = layoutMyTasks(mine, s.mySections, s.myPlacements, userId);
+          const target = layout.find((g) => g.section.id === sectionId);
+          if (!target) return;
+          const col = target.tasks.filter((t) => t.id !== taskId).map((t) => t.id);
+          const idx = beforeId ? col.indexOf(beforeId) : col.length;
+          col.splice(idx < 0 ? col.length : idx, 0, taskId);
+          const placed: MyPlacement[] = col.map((id, order) => ({
+            userId,
+            taskId: id,
+            sectionId,
+            order,
+          }));
+          const ids = new Set(col);
+          set((st) => ({
+            myPlacements: [
+              ...st.myPlacements.filter((p) => !(p.userId === userId && ids.has(p.taskId))),
+              ...placed,
+            ],
+          }));
+          push(() => remote.placeMyTasks(placed));
+        },
+
+        saveView: (v) => {
+          const existing = v.id ? get().savedViews.find((x) => x.id === v.id) : undefined;
+          const view: SavedView = existing
+            ? { ...existing, ...v, id: existing.id }
+            : {
+                ...v,
+                id: uid(),
+                ownerId: get().currentUserId,
+                order: get().savedViews.length,
+              };
+          set((s) => ({
+            savedViews: existing
+              ? s.savedViews.map((x) => (x.id === view.id ? view : x))
+              : [...s.savedViews, view],
+          }));
+          push(() => remote.upsertView(view));
+          return view.id;
+        },
+        deleteView: (id) => {
+          set((s) => ({ savedViews: s.savedViews.filter((x) => x.id !== id) }));
+          push(() => remote.deleteView(id));
+        },
+
         markNotificationsRead: () => {
           const userId = get().currentUserId;
           set((s) => ({
@@ -575,7 +705,14 @@ export const useStore = create<State>()(
     {
       // cloud data never touches localStorage — only the theme preference does
       name: isCloud ? "idonea-workspace-cloud" : "idonea-workspace",
-      version: 1,
+      version: 2,
+      // v2: tasks gained tags
+      migrate: (persisted, version) => {
+        const state = persisted as Partial<State>;
+        if (version < 2 && state.tasks)
+          state.tasks = state.tasks.map((t) => ({ ...t, tagIds: t.tagIds ?? [] }));
+        return state as State;
+      },
       partialize: (s) => {
         if (isCloud) return { theme: s.theme };
         const { openTaskId: _open, ...rest } = s;

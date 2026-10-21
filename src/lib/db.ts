@@ -7,6 +7,9 @@ import type {
   Client,
   Comment,
   Invite,
+  MyPlacement,
+  MySection,
+  SavedView,
   Notification,
   Project,
   Section,
@@ -65,8 +68,31 @@ interface TaskRow {
   description: string;
   subtasks: Task["subtasks"];
   depends_on: string[];
+  tag_ids: string[] | null;
   position: number;
   created_at: string;
+}
+interface MySectionRow {
+  id: string;
+  user_id: string;
+  name: string;
+  position: number;
+}
+interface PlacementRow {
+  user_id: string;
+  task_id: string;
+  section_id: string;
+  position: number;
+}
+interface ViewRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  shared: boolean;
+  position: number;
+  filters: SavedView["filters"];
+  group_by: SavedView["groupBy"];
+  sort_by: SavedView["sortBy"];
 }
 interface AttachmentRow {
   id: string;
@@ -158,6 +184,9 @@ export interface Snapshot {
   activity: Activity[];
   notifications: Notification[];
   invites: Invite[];
+  mySections: MySection[];
+  myPlacements: MyPlacement[];
+  savedViews: SavedView[];
   logo: string | null;
 }
 
@@ -198,6 +227,7 @@ const toTask = (r: TaskRow, files: Attachment[]): Task => ({
   description: r.description,
   subtasks: r.subtasks ?? [],
   dependsOn: r.depends_on ?? [],
+  tagIds: r.tag_ids ?? [],
   attachments: files,
   order: r.position,
   createdAt: r.created_at,
@@ -333,6 +363,34 @@ export const loaders = {
       role: r.role,
     }));
   },
+  async mySections() {
+    return (await selectAll<MySectionRow>("my_sections", "position")).map((r): MySection => ({
+      id: r.id,
+      userId: r.user_id,
+      name: r.name,
+      order: r.position,
+    }));
+  },
+  async myPlacements() {
+    return (await selectAll<PlacementRow>("my_task_places", "position")).map((r): MyPlacement => ({
+      userId: r.user_id,
+      taskId: r.task_id,
+      sectionId: r.section_id,
+      order: r.position,
+    }));
+  },
+  async savedViews() {
+    return (await selectAll<ViewRow>("saved_views", "position")).map((r): SavedView => ({
+      id: r.id,
+      ownerId: r.owner_id,
+      name: r.name,
+      shared: r.shared,
+      order: r.position,
+      filters: r.filters,
+      groupBy: r.group_by,
+      sortBy: r.sort_by,
+    }));
+  },
   async settings() {
     const { data } = await db().from("app_settings").select("logo_url").eq("id", 1).maybeSingle();
     return (data?.logo_url as string | null) ?? null;
@@ -353,6 +411,9 @@ export async function loadSnapshot(): Promise<Snapshot> {
     activity,
     notifications,
     invites,
+    mySections,
+    myPlacements,
+    savedViews,
     logo,
   ] = await Promise.all([
     loaders.users(),
@@ -367,6 +428,9 @@ export async function loadSnapshot(): Promise<Snapshot> {
     loaders.activity(),
     loaders.notifications(),
     loaders.invites(),
+    loaders.mySections(),
+    loaders.myPlacements(),
+    loaders.savedViews(),
     loaders.settings(),
   ]);
   return {
@@ -382,6 +446,9 @@ export async function loadSnapshot(): Promise<Snapshot> {
     activity,
     notifications,
     invites,
+    mySections,
+    myPlacements,
+    savedViews,
     logo,
   };
 }
@@ -402,6 +469,9 @@ export const TABLE_TO_SLICE: Record<string, TableName> = {
   activity: "activity",
   notifications: "notifications",
   app_settings: "settings",
+  my_sections: "mySections",
+  my_task_places: "myPlacements",
+  saved_views: "savedViews",
 };
 
 // ---------------------------------------------------------------------------
@@ -430,6 +500,7 @@ const taskRow = (t: Partial<Task>) => {
   if (t.description !== undefined) r["description"] = t.description;
   if (t.subtasks !== undefined) r["subtasks"] = t.subtasks;
   if (t.dependsOn !== undefined) r["depends_on"] = t.dependsOn;
+  if (t.tagIds !== undefined) r["tag_ids"] = t.tagIds;
   if (t.order !== undefined) r["position"] = t.order;
   return r;
 };
@@ -612,6 +683,53 @@ export const remote = {
   updateEntry: (id: string, patch: Partial<TimeEntry>) =>
     run(db().from("time_entries").update(entryRow(patch)).eq("id", id)),
   deleteEntry: (id: string) => run(db().from("time_entries").delete().eq("id", id)),
+
+  // minhas tarefas
+  upsertMySection: (m: MySection) =>
+    run(
+      db()
+        .from("my_sections")
+        .upsert({ id: m.id, user_id: m.userId, name: m.name, position: m.order }),
+    ),
+  async deleteMySection(id: string) {
+    await run(db().from("my_sections").delete().eq("id", id));
+  },
+  async reorderMySections(list: MySection[]) {
+    await Promise.all(
+      list.map((m) => run(db().from("my_sections").update({ position: m.order }).eq("id", m.id))),
+    );
+  },
+  async placeMyTasks(list: MyPlacement[]) {
+    if (!list.length) return;
+    await run(
+      db()
+        .from("my_task_places")
+        .upsert(
+          list.map((p) => ({
+            user_id: p.userId,
+            task_id: p.taskId,
+            section_id: p.sectionId,
+            position: p.order,
+          })),
+        ),
+    );
+  },
+
+  // saved views
+  upsertView: (v: SavedView) =>
+    run(
+      db().from("saved_views").upsert({
+        id: v.id,
+        owner_id: v.ownerId,
+        name: v.name,
+        shared: v.shared,
+        position: v.order,
+        filters: v.filters,
+        group_by: v.groupBy,
+        sort_by: v.sortBy,
+      }),
+    ),
+  deleteView: (id: string) => run(db().from("saved_views").delete().eq("id", id)),
 
   markNotificationsRead: (userId: string) =>
     run(db().from("notifications").update({ read: true }).eq("user_id", userId).eq("read", false)),

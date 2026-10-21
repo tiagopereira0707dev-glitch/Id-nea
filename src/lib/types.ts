@@ -76,6 +76,7 @@ export interface Task {
   description: string;
   subtasks: Subtask[];
   dependsOn: string[];
+  tagIds: string[];
   attachments?: Attachment[];
   order: number;
   createdAt: string;
@@ -130,4 +131,56 @@ export interface Notification {
   taskId: string | null;
   read: boolean;
   createdAt: string;
+}
+
+/** A personal section in "Minhas tarefas" (each person organises their own list). */
+export interface MySection {
+  id: string;
+  userId: string;
+  name: string;
+  order: number;
+}
+
+/** Where a task sits in someone's "Minhas tarefas" list. */
+export interface MyPlacement {
+  userId: string;
+  taskId: string;
+  sectionId: string;
+  order: number;
+}
+
+export type DateFilterMode =
+  "any" | "overdue" | "today" | "this_week" | "next_7" | "none" | "range";
+
+export interface DateFilter {
+  mode: DateFilterMode;
+  from: string | null;
+  to: string | null;
+}
+
+export interface ViewFilters {
+  assigneeIds: string[];
+  projectIds: string[];
+  clientIds: string[];
+  statusIds: string[];
+  tagIds: string[];
+  workDate: DateFilter;
+  dueDate: DateFilter;
+  urgentOnly: boolean;
+  includeDone: boolean;
+}
+
+export type ViewGroup = "none" | "project" | "client" | "assignee" | "status";
+export type ViewSort = "workDate" | "dueDate" | "project" | "name" | "status";
+
+/** Saved task query (Asana-style "filtered view"), reachable from the sidebar. */
+export interface SavedView {
+  id: string;
+  ownerId: string;
+  name: string;
+  shared: boolean;
+  order: number;
+  filters: ViewFilters;
+  groupBy: ViewGroup;
+  sortBy: ViewSort;
 }
