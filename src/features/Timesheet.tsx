@@ -6,6 +6,8 @@ import {
   Plus,
   Trash2,
   History,
+  Check,
+  Tag as TagIcon,
   CalendarRange,
   List as ListIcon,
   ChevronLeft,
@@ -37,53 +39,125 @@ import {
 } from "@/lib/utils";
 import { Avatar, Modal, PageHeader, Popover, Segmented, useNow } from "@/components/common";
 import { ProjectPicker, TagPicker, TaskLinkPicker, TimerBar } from "@/components/TimerBar";
+import { hhmm, TimeField, withTime } from "@/components/TimeField";
 
-const hhmm = (iso: string) => format(parseISO(iso), "HH:mm");
-const withTime = (iso: string, hm: string) => {
-  const [h = 0, m = 0] = hm.split(":").map(Number);
-  return setTime(parseISO(iso), { hours: h, minutes: m, seconds: 0 }).toISOString();
-};
+/** Clockify-style columns: every field keeps its position, even when empty. */
+export const ENTRY_COLS = "md:grid-cols-[minmax(200px,1fr)_190px_180px_160px_128px_96px_76px]";
 
-/** 24h "HH:mm" field — native time inputs follow the OS locale and may show AM/PM. Accepts "930", "9:30", "09h30". */
-function TimeField({
-  value,
-  onCommit,
-  className,
-}: {
-  value: string;
-  onCommit: (v: string) => void;
-  className?: string;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const commit = () => {
-    if (draft === null) return;
-    const digits = draft.replace(/\D/g, "");
-    const d = (digits.length <= 2 ? digits.padStart(2, "0") + "00" : digits.slice(-4)).padStart(
-      4,
-      "0",
-    );
-    const h = Number(d.slice(0, 2)),
-      m = Number(d.slice(2));
-    const v = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
-    if (h < 24 && m < 60 && v !== value) onCommit(v);
-    setDraft(null);
+function EntryHeader() {
+  return (
+    <div
+      className={cn(
+        "hidden h-9 items-center gap-x-3 border-b border-line px-4 text-[11.5px] font-medium uppercase tracking-wider text-ink-3 md:grid",
+        ENTRY_COLS,
+      )}
+    >
+      <span>Descrição</span>
+      <span>Tarefa</span>
+      <span>Projeto</span>
+      <span>Etiquetas</span>
+      <span>Início – fim</span>
+      <span className="text-right">Duração</span>
+      <span />
+    </div>
+  );
+}
+
+function EntryTags({ e, editable }: { e: TimeEntry; editable: boolean }) {
+  const tags = useStore((s) => s.tags);
+  const up = useStore((s) => s.updateEntry);
+  const chips = e.tagIds.map((id) => {
+    const t = tags.find((x) => x.id === id);
+    return t ? (
+      <span key={id} className="chip h-5 shrink-0 text-[11px]" style={chipStyle(t.color)}>
+        {t.name}
+      </span>
+    ) : null;
+  });
+  if (!editable) return <div className="flex min-w-0 flex-wrap gap-1">{chips}</div>;
+  return (
+    <Popover
+      trigger={
+        <button className="flex h-8 min-w-0 max-w-full items-center gap-1 overflow-hidden rounded-md px-1 hover:bg-hover">
+          {e.tagIds.length ? chips : <TagIcon className="h-4 w-4 text-ink-3" />}
+        </button>
+      }
+    >
+      {() => (
+        <div className="w-52 p-1">
+          {tags.map((t) => {
+            const on = e.tagIds.includes(t.id);
+            return (
+              <button
+                key={t.id}
+                onClick={() =>
+                  up(e.id, {
+                    tagIds: on ? e.tagIds.filter((x) => x !== t.id) : [...e.tagIds, t.id],
+                  })
+                }
+                className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-[13px] hover:bg-hover"
+              >
+                <span
+                  className={cn(
+                    "grid h-4 w-4 place-items-center rounded border",
+                    on ? "border-brand-strong bg-brand-strong" : "border-line",
+                  )}
+                >
+                  {on && <Check className="h-3 w-3 text-white" />}
+                </span>
+                <span className="h-2 w-2 rounded-full" style={{ background: t.color }} />
+                {t.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Popover>
+  );
+}
+
+export function EditHistory({ e }: { e: TimeEntry }) {
+  const users = useStore((s) => s.users);
+  const projects = useStore((s) => s.projects);
+  const tasks = useStore((s) => s.tasks);
+  if (!e.edits.length) return null;
+  const show = (field: string, v: string) => {
+    if (!v) return "—";
+    if (field === "start" || field === "end") return format(parseISO(v), "dd/MM HH:mm");
+    if (field === "user_id" || field === "userId") return users.find((u) => u.id === v)?.name ?? v;
+    if (field === "project_id" || field === "projectId")
+      return projects.find((p) => p.id === v)?.name ?? v;
+    if (field === "task_id" || field === "taskId") return tasks.find((t) => t.id === v)?.name ?? v;
+    return v;
   };
   return (
-    <input
-      value={draft ?? value}
-      onFocus={(e) => {
-        setDraft(value);
-        requestAnimationFrame(() => e.target.select());
-      }}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-      inputMode="numeric"
-      className={cn(
-        "w-[52px] rounded-md bg-transparent px-1 py-1 text-center tnum outline-none hover:bg-hover focus:bg-raised focus:ring-1 focus:ring-brand",
-        className,
+    <Popover
+      trigger={
+        <button
+          className="chip h-5 shrink-0 bg-warn/15 px-1.5 text-[10.5px] text-warn"
+          title="Registro alterado"
+        >
+          <History className="h-3 w-3" />
+          editado
+        </button>
+      }
+    >
+      {() => (
+        <div className="w-72 space-y-2 p-3 text-[12.5px]">
+          <div className="label">Histórico de alterações</div>
+          {e.edits.map((x, i) => (
+            <div key={i} className="rounded-lg bg-surface p-2">
+              <b>{users.find((u) => u.id === x.byId)?.name}</b> alterou <i>{x.field}</i>
+              <div className="text-ink-3">{format(parseISO(x.at), "dd/MM HH:mm")}</div>
+              <div className="mt-1 tnum">
+                <span className="text-danger line-through">{show(x.field, x.before)}</span> →{" "}
+                <span className="text-ok">{show(x.field, x.after)}</span>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
-    />
+    </Popover>
   );
 }
 
@@ -94,101 +168,73 @@ function EntryRow({ e }: { e: TimeEntry }) {
   const editable = canEditEntry(e, me);
   const running = !e.end;
   const owner = s.users.find((u) => u.id === e.userId);
+  const project = s.projects.find((x) => x.id === e.projectId);
+  const task = s.tasks.find((x) => x.id === e.taskId);
   const up = (patch: Partial<TimeEntry>) => s.updateEntry(e.id, patch);
 
   return (
-    <div className="group grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 border-t border-line px-4 py-3 md:grid-cols-[minmax(0,1fr)_auto_auto_auto_auto] md:py-2.5">
-      <div className="flex min-w-0 items-center gap-3">
-        {e.userId !== me.id && <Avatar user={owner} size={24} />}
+    <div
+      className={cn(
+        "group grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 border-t border-line px-4 py-3 first:border-t-0 md:py-1.5",
+        ENTRY_COLS,
+      )}
+    >
+      {/* descrição */}
+      <div className="col-span-2 flex min-w-0 items-center gap-2 md:col-span-1">
+        {e.userId !== me.id && <Avatar user={owner} size={22} />}
         {editable ? (
           <input
             defaultValue={e.description}
             onBlur={(ev) =>
               ev.target.value !== e.description && up({ description: ev.target.value })
             }
-            className="min-w-0 flex-1 truncate rounded-md bg-transparent px-1 py-1 text-[13.5px] outline-none hover:bg-hover focus:bg-raised focus:ring-1 focus:ring-brand"
+            placeholder="Adicionar descrição"
+            className="h-8 min-w-0 flex-1 truncate rounded-md bg-transparent px-1.5 text-[13.5px] outline-none placeholder:text-ink-3 hover:bg-hover focus:bg-raised focus:ring-1 focus:ring-brand"
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate px-1 text-[13.5px]">{e.description}</span>
+          <span className="min-w-0 flex-1 truncate px-1.5 text-[13.5px]">{e.description}</span>
         )}
-        {e.edits.length > 0 && (
-          <Popover
-            trigger={
-              <button
-                className="chip h-5 px-1.5 text-[10.5px] bg-warn/15 text-warn"
-                title="Registro alterado"
-              >
-                <History className="h-3 w-3" />
-                editado
-              </button>
-            }
-          >
-            {() => (
-              <div className="w-72 p-3 space-y-2 text-[12.5px]">
-                <div className="label">Histórico de alterações</div>
-                {e.edits.map((x, i) => (
-                  <div key={i} className="rounded-lg bg-surface p-2">
-                    <b>{s.users.find((u) => u.id === x.byId)?.name}</b> alterou <i>{x.field}</i>
-                    <div className="text-ink-3">{format(parseISO(x.at), "dd/MM HH:mm")}</div>
-                    <div className="mt-1 tnum">
-                      <span className="text-danger line-through">
-                        {x.field === "start" || x.field === "end" ? hhmm(x.before) : x.before}
-                      </span>{" "}
-                      →{" "}
-                      <span className="text-ok">
-                        {x.field === "start" || x.field === "end" ? hhmm(x.after) : x.after}
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Popover>
-        )}
+        <EditHistory e={e} />
       </div>
 
-      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-1 md:col-span-1">
+      {/* tarefa */}
+      <div className="min-w-0">
         {editable ? (
-          <>
-            <TaskLinkPicker
-              projectId={e.projectId}
-              value={e.taskId}
-              onChange={(id, pid) => up({ taskId: id, ...(pid ? { projectId: pid } : {}) })}
-            />
-            <ProjectPicker
-              value={e.projectId}
-              onChange={(id) => up({ projectId: id, taskId: null })}
-            />
-            <TagPicker value={e.tagIds} onChange={(ids) => up({ tagIds: ids })} />
-          </>
+          <TaskLinkPicker
+            projectId={e.projectId}
+            value={e.taskId}
+            onChange={(id, pid) => up({ taskId: id, ...(pid ? { projectId: pid } : {}) })}
+          />
         ) : (
-          <span className="flex items-center gap-2 text-[13px] text-ink-2">
-            {(() => {
-              const p = s.projects.find((x) => x.id === e.projectId);
-              return p ? (
-                <>
-                  <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: p.color }} />
-                  {p.name}
-                </>
-              ) : (
-                <span className="text-ink-3">Sem projeto</span>
-              );
-            })()}
-          </span>
+          <span className="block truncate px-1.5 text-[13px] text-ink-2">{task?.name ?? ""}</span>
         )}
       </div>
-      <div className="hidden md:flex flex-wrap gap-1">
-        {e.tagIds.map((id) => {
-          const t = s.tags.find((x) => x.id === id);
-          return t ? (
-            <span key={id} className="chip h-5 text-[11px]" style={chipStyle(t.color)}>
-              {t.name}
-            </span>
-          ) : null;
-        })}
+
+      {/* projeto */}
+      <div className="min-w-0">
+        {editable ? (
+          <ProjectPicker
+            value={e.projectId}
+            onChange={(id) => up({ projectId: id, taskId: null })}
+          />
+        ) : project ? (
+          <span className="flex items-center gap-2 px-1.5 text-[13px] text-ink-2">
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+              style={{ background: project.color }}
+            />
+            <span className="truncate">{project.name}</span>
+          </span>
+        ) : null}
       </div>
 
-      <div className="flex items-center gap-1 text-[13px] tnum text-ink-2">
+      {/* etiquetas */}
+      <div className="min-w-0">
+        <EntryTags e={e} editable={editable} />
+      </div>
+
+      {/* início – fim */}
+      <div className="flex items-center gap-1 text-[13px] text-ink-2 tnum">
         {editable && !running ? (
           <>
             <TimeField
@@ -205,24 +251,36 @@ function EntryRow({ e }: { e: TimeEntry }) {
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-1">
-        <span
-          className={cn(
-            "w-[76px] text-right font-display font-semibold tnum text-[14px]",
-            running && "text-danger",
-          )}
-        >
-          {fmtClock(entrySeconds(e, now))}
-        </span>
-        {!editable && (
-          <span
-            className="grid h-8 w-8 place-items-center text-ink-3"
-            title="Somente administradores alteram registros de dias anteriores"
-          >
-            <Lock className="h-3.5 w-3.5" />
-          </span>
+      {/* duração */}
+      <span
+        className={cn(
+          "text-right font-display text-[14px] font-semibold tnum",
+          running && "text-danger",
         )}
-        {editable && (
+      >
+        {fmtClock(entrySeconds(e, now))}
+      </span>
+
+      {/* ações */}
+      <div className="flex items-center justify-end">
+        {e.userId === me.id && !running && (
+          <button
+            className="icon-btn"
+            title="Continuar este registro"
+            aria-label="Continuar"
+            onClick={() =>
+              s.startTimer({
+                description: e.description,
+                projectId: e.projectId,
+                taskId: e.taskId,
+                tagIds: e.tagIds,
+              })
+            }
+          >
+            <Play className="h-4 w-4" />
+          </button>
+        )}
+        {editable ? (
           <Popover
             align="right"
             trigger={
@@ -233,23 +291,6 @@ function EntryRow({ e }: { e: TimeEntry }) {
           >
             {(close) => (
               <div className="w-48 p-1 text-[13px]">
-                {e.userId === me.id && !running && (
-                  <button
-                    onClick={() => {
-                      s.startTimer({
-                        description: e.description,
-                        projectId: e.projectId,
-                        taskId: e.taskId,
-                        tagIds: e.tagIds,
-                      });
-                      close();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
-                  >
-                    <Play className="h-3.5 w-3.5" />
-                    Continuar
-                  </button>
-                )}
                 <button
                   onClick={() => {
                     if (confirm("Excluir este registro?")) s.deleteEntry(e.id);
@@ -263,6 +304,13 @@ function EntryRow({ e }: { e: TimeEntry }) {
               </div>
             )}
           </Popover>
+        ) : (
+          <span
+            className="grid h-8 w-8 place-items-center text-ink-3"
+            title="Somente administradores alteram registros de dias anteriores"
+          >
+            <Lock className="h-3.5 w-3.5" />
+          </span>
         )}
       </div>
     </div>
@@ -557,6 +605,7 @@ export default function Timesheet() {
                   </b>
                 </span>
               </div>
+              <EntryHeader />
               {list.map((e) => (
                 <EntryRow key={e.id} e={e} />
               ))}

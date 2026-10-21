@@ -151,7 +151,7 @@ export function TaskLinkPicker({
           title="Vincular a uma tarefa"
         >
           <ListPlus className="h-4 w-4 shrink-0" />
-          <span className="truncate hidden lg:inline">{cur ? cur.name : "Tarefa"}</span>
+          <span className="truncate">{cur ? cur.name : "Tarefa"}</span>
         </button>
       }
     >
