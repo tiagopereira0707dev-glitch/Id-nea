@@ -3,14 +3,10 @@ import { Download, FileSpreadsheet, FileText, FileDown } from "lucide-react";
 import {
   addDays,
   differenceInCalendarDays,
-  endOfMonth,
   format,
   isSameDay,
   parseISO,
-  startOfMonth,
-  startOfWeek,
-  subMonths,
-  subWeeks,
+  startOfDay,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useMe, useStore } from "@/store/useStore";
@@ -18,48 +14,26 @@ import { cn, entryHours, fmtDec, fmtHM } from "@/lib/utils";
 import { PageHeader, Popover, Segmented } from "@/components/common";
 import { BarChart, HBarList, type HBarRow } from "@/components/Charts";
 import type { Cell } from "@/lib/export";
+import type { TimeEntry } from "@/lib/types";
+import { DateRangePicker, RANGE_PRESETS, type DateRange } from "@/components/DateRangePicker";
+import { EntryEditModal } from "@/components/EntryEditModal";
+import { EditHistory } from "./Timesheet";
 
-type Preset = "semana" | "semana-passada" | "mes" | "mes-passado" | "custom";
 type GroupBy = "projeto" | "cliente" | "colaborador" | "tarefa";
-
-const rangeFor = (p: Preset): [Date, Date] => {
-  const n = new Date();
-  switch (p) {
-    case "semana": {
-      const s = startOfWeek(n, { weekStartsOn: 1 });
-      return [s, addDays(s, 6)];
-    }
-    case "semana-passada": {
-      const s = startOfWeek(subWeeks(n, 1), { weekStartsOn: 1 });
-      return [s, addDays(s, 6)];
-    }
-    case "mes":
-      return [startOfMonth(n), endOfMonth(n)];
-    case "mes-passado": {
-      const m = subMonths(n, 1);
-      return [startOfMonth(m), endOfMonth(m)];
-    }
-    default:
-      return [startOfMonth(n), n];
-  }
-};
 
 export default function Reports() {
   const s = useStore();
   const me = useMe();
   const [mode, setMode] = useState<"resumido" | "detalhado">("resumido");
-  const [preset, setPreset] = useState<Preset>("semana");
-  const [custom, setCustom] = useState(() => ({
-    from: format(startOfMonth(new Date()), "yyyy-MM-dd"),
-    to: format(new Date(), "yyyy-MM-dd"),
-  }));
+  const [range, setRange] = useState<DateRange>(() => RANGE_PRESETS[2]!.get()); // esta semana
+  const [editing, setEditing] = useState<TimeEntry | null>(null);
   const [clientId, setClientId] = useState("");
   const [projectId, setProjectId] = useState("");
   const [userId, setUserId] = useState(me.role === "admin" ? "" : me.id);
   const [groupBy, setGroupBy] = useState<GroupBy>("projeto");
 
-  const [from, to] =
-    preset === "custom" ? [parseISO(custom.from), parseISO(custom.to)] : rangeFor(preset);
+  const from = startOfDay(range.from);
+  const to = startOfDay(range.to);
   const toEnd = addDays(to, 1);
 
   const rows = useMemo(
@@ -217,6 +191,7 @@ export default function Reports() {
   };
 
   const sel = "input h-9 w-auto min-w-[150px]";
+  const isAdminUser = me.role === "admin";
 
   return (
     <div className="mx-auto max-w-[1300px] px-4 md:px-8 py-6 md:py-8">
@@ -280,33 +255,7 @@ export default function Reports() {
 
       {/* filters — one row above the charts */}
       <div className="card mb-6 flex flex-wrap items-center gap-2 p-3">
-        <select
-          value={preset}
-          onChange={(e) => setPreset(e.target.value as Preset)}
-          className={sel}
-        >
-          <option value="semana">Esta semana</option>
-          <option value="semana-passada">Semana passada</option>
-          <option value="mes">Este mês</option>
-          <option value="mes-passado">Mês passado</option>
-          <option value="custom">Personalizado</option>
-        </select>
-        {preset === "custom" && (
-          <>
-            <input
-              type="date"
-              value={custom.from}
-              onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value }))}
-              className="input h-9 w-40"
-            />
-            <input
-              type="date"
-              value={custom.to}
-              onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value }))}
-              className="input h-9 w-40"
-            />
-          </>
-        )}
+        <DateRangePicker value={range} onChange={setRange} />
         <select
           value={clientId}
           onChange={(e) => {
@@ -472,7 +421,15 @@ export default function Reports() {
                   const p = s.projects.find((x) => x.id === e.projectId);
                   const t = s.tasks.find((x) => x.id === e.taskId);
                   return (
-                    <tr key={e.id} className="border-t border-line">
+                    <tr
+                      key={e.id}
+                      onClick={() => isAdminUser && setEditing(e)}
+                      title={isAdminUser ? "Clique para editar" : undefined}
+                      className={cn(
+                        "border-t border-line",
+                        isAdminUser && "cursor-pointer hover:bg-hover/60",
+                      )}
+                    >
                       <td className="px-4 py-2.5 tnum whitespace-nowrap">
                         {format(parseISO(e.start), "dd/MM/yyyy")}
                       </td>
@@ -487,7 +444,10 @@ export default function Reports() {
                         </span>
                       </td>
                       <td className="px-4">
-                        <div>{e.description}</div>
+                        <div className="flex items-center gap-2">
+                          {e.description}
+                          <EditHistory e={e} />
+                        </div>
                         {t && t.name !== e.description && (
                           <div className="text-[12px] text-ink-3">{t.name}</div>
                         )}
@@ -525,6 +485,7 @@ export default function Reports() {
           </div>
         </div>
       )}
+      <EntryEditModal entry={editing} onClose={() => setEditing(null)} />
     </div>
   );
 }
