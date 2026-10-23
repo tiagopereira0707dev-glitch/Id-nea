@@ -33,15 +33,19 @@ src/
 | Rota | Tela |
 |---|---|
 | `/` | Painel — cronômetro, KPIs, horas da semana, tarefas de hoje, projetos, radar de riscos, capacidade da equipe (admin) |
-| `/minhas-tarefas` | Minhas tarefas — Atrasadas / Hoje / Próximos 7 dias / Mais tarde, ou calendário |
-| `/projetos` | Projetos agrupados por cliente |
-| `/projetos/$id` | Projeto — Lista (seções editáveis, arrastar e soltar, TOT por seção), Quadro (por status ou seção), Calendário |
+| `/minhas-tarefas` | Minhas tarefas — seções pessoais (caixa “Recém atribuídas” fixa), tabela com colunas configuráveis, por data ou calendário |
+| `/clientes` | Clientes (busca por nome) |
+| `/clientes/$id` | Cliente — Lista (seções editáveis, tarefas com etapas aninhadas, arrastar e soltar, TOT por seção), Quadro, Calendário |
 | `/horas` | Controle de horas — barra rápida, registros por dia, visão semanal, lançamento manual |
 | `/relatorios` | Relatórios resumido e detalhado, exportação CSV / XLSX / PDF |
 | `/visoes/$id` | Visão salva — filtros combinados (responsável, projeto/cliente, status, datas, etiquetas), agrupamento e ordenação |
-| `/configuracoes` | (admin) Logo, status, etiquetas, equipe e permissões, migração Asana/Clockify |
+| `/configuracoes` | (admin) Logo, status, etiquetas, modelos de tarefa, equipe e permissões, migração Asana/Clockify |
 
 ## Regras de negócio
+
+- **Cliente → tarefa → subtarefas (etapas)**. Não há cadastro de projetos: cada cliente tem sua lista com seções. Uma etapa é uma tarefa completa (responsável, datas, status, estimativa) e aparece na pauta de quem a executa, identificada como “SEO · Site institucional · Vitta Saúde”.
+- **Horas sem duplicar**: cada apontamento pertence a uma tarefa ou etapa; a tarefa principal mostra a soma das etapas, e os totais do cliente/relatórios contam cada apontamento uma vez.
+- **Modelos**: admins mantêm modelos (posts, sites, e-mails…). Aplicar um modelo copia as etapas — editar a tarefa não muda o modelo, e editar o modelo não muda tarefas já criadas.
 
 - **Duas datas**: data de trabalho (o "Data de conclusão" do Asana) e prazo máx.; alerta quando a data de trabalho passa do prazo.
 - **Urgente é etiqueta**, não status — a tarefa pode ser urgente e continuar "Em revisão".
@@ -61,7 +65,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 1. Criar o projeto no Supabase (região São Paulo — `sa-east-1`).
 2. **SQL Editor** → executar, nesta ordem, os arquivos de `supabase/migrations/`:
    - `20261016120000_init.sql` — tabelas, RLS, gatilhos, buckets de storage, realtime, status e etiquetas padrão;
-   - `20261021120000_my_tasks_views.sql` — etiquetas nas tarefas, seções pessoais de "Minhas tarefas" e visões salvas.
+   - `20261021120000_my_tasks_views.sql` — etiquetas nas tarefas, seções pessoais de "Minhas tarefas" e visões salvas;
+   - `20261023120000_clients_subtasks_templates.sql` — clientes no lugar de projetos (converte os dados existentes), subtarefas reais, modelos de tarefa e caixa fixa em "Minhas tarefas".
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
 5. Variáveis de ambiente (`.env.example`): no Lovable em *Build secrets*; na VPS no `.env` do build.
@@ -78,7 +83,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 | Histórico da tarefa e notificações (atribuição, menção, comentário) | `track_task`, `track_comment` |
 | Leitura para toda a equipe; configuração só admin; membro vê apenas as próprias horas | políticas RLS |
 | Anexos privados (URL assinada, 10 min); logo em bucket público | buckets `attachments` e `branding` |
-| Seções de "Minhas tarefas" são de cada pessoa; visões salvas privadas ou compartilhadas | RLS em `my_sections`, `my_task_places`, `saved_views` |
+| Seções de "Minhas tarefas" são de cada pessoa (uma caixa fixa); visões salvas privadas ou compartilhadas | RLS em `my_sections`, `my_task_places`, `saved_views`; índice `my_sections_one_inbox` |
+| Modelos: leitura para a equipe, edição só admin; excluir uma tarefa exclui suas etapas | RLS em `task_templates`; `tasks.parent_id on delete cascade` |
 
 ### Código
 
