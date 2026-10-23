@@ -4,7 +4,7 @@ import { useStore } from "@/store/useStore";
 import type { TimeEntry } from "@/lib/types";
 import { fmtClock } from "@/lib/utils";
 import { Modal } from "./common";
-import { ProjectPicker, TagPicker, TaskLinkPicker } from "./TimerBar";
+import { ClientPicker, TagPicker, TaskPicker } from "./TimerBar";
 import { hhmm, TimeField, withTime } from "./TimeField";
 
 /**
@@ -48,7 +48,7 @@ export function EntryEditModal({
     const patch: Partial<TimeEntry> = {};
     if (draft.description !== entry.description) patch.description = draft.description;
     if (draft.taskId !== entry.taskId) patch.taskId = draft.taskId;
-    if (draft.projectId !== entry.projectId) patch.projectId = draft.projectId;
+    if (draft.clientId !== entry.clientId) patch.clientId = draft.clientId;
     if (JSON.stringify(draft.tagIds) !== JSON.stringify(entry.tagIds)) patch.tagIds = draft.tagIds;
     if (draft.userId !== entry.userId) patch.userId = draft.userId;
     if (start !== entry.start) patch.start = start;
@@ -70,18 +70,29 @@ export function EntryEditModal({
           />
         </label>
         <div className="space-y-1.5">
-          <span className="label">Tarefa · projeto · etiquetas</span>
+          <span className="label">Tarefa · cliente · etiquetas</span>
           <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-raised px-1">
-            <TaskLinkPicker
-              projectId={draft.projectId}
+            <TaskPicker
+              clientId={draft.clientId}
               value={draft.taskId}
-              onChange={(id, pid) =>
-                setDraft({ ...draft, taskId: id, ...(pid ? { projectId: pid } : {}) })
+              onChange={(t) =>
+                setDraft({
+                  ...draft,
+                  taskId: t?.id ?? null,
+                  ...(t ? { clientId: t.clientId } : {}),
+                })
               }
             />
-            <ProjectPicker
-              value={draft.projectId}
-              onChange={(id) => setDraft({ ...draft, projectId: id, taskId: null })}
+            <ClientPicker
+              value={draft.clientId}
+              onChange={(id) => {
+                const task = useStore.getState().tasks.find((t) => t.id === draft.taskId);
+                setDraft({
+                  ...draft,
+                  clientId: id,
+                  ...(task && task.clientId !== id ? { taskId: null } : {}),
+                });
+              }}
             />
             <TagPicker
               value={draft.tagIds}

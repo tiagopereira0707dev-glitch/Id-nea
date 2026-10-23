@@ -38,11 +38,21 @@ import {
   entrySeconds,
 } from "@/lib/utils";
 import { Avatar, Modal, PageHeader, Popover, Segmented, useNow } from "@/components/common";
-import { ProjectPicker, TagPicker, TaskLinkPicker, TimerBar } from "@/components/TimerBar";
+import {
+  ActivityInput,
+  ClientPicker,
+  TagPicker,
+  TaskPicker,
+  TimerBar,
+} from "@/components/TimerBar";
+import { taskPath } from "@/lib/tasks";
 import { hhmm, TimeField, withTime } from "@/components/TimeField";
 
 /** Clockify-style columns: every field keeps its position, even when empty. */
-export const ENTRY_COLS = "md:grid-cols-[minmax(200px,1fr)_190px_180px_160px_128px_96px_76px]";
+export const ENTRY_COLS =
+  "md:grid-cols-[minmax(170px,1.4fr)_minmax(150px,1.1fr)_minmax(130px,0.9fr)_minmax(104px,0.8fr)_120px_92px_72px]";
+/** below this width the day blocks scroll sideways together, so columns stay aligned */
+const TABLE_MIN = "md:min-w-[900px]";
 
 function EntryHeader() {
   return (
@@ -54,7 +64,7 @@ function EntryHeader() {
     >
       <span>Descrição</span>
       <span>Tarefa</span>
-      <span>Projeto</span>
+      <span>Cliente</span>
       <span>Etiquetas</span>
       <span>Início – fim</span>
       <span className="text-right">Duração</span>
@@ -118,15 +128,15 @@ function EntryTags({ e, editable }: { e: TimeEntry; editable: boolean }) {
 
 export function EditHistory({ e }: { e: TimeEntry }) {
   const users = useStore((s) => s.users);
-  const projects = useStore((s) => s.projects);
+  const clients = useStore((s) => s.clients);
   const tasks = useStore((s) => s.tasks);
   if (!e.edits.length) return null;
   const show = (field: string, v: string) => {
     if (!v) return "—";
     if (field === "start" || field === "end") return format(parseISO(v), "dd/MM HH:mm");
     if (field === "user_id" || field === "userId") return users.find((u) => u.id === v)?.name ?? v;
-    if (field === "project_id" || field === "projectId")
-      return projects.find((p) => p.id === v)?.name ?? v;
+    if (field === "client_id" || field === "clientId")
+      return clients.find((c) => c.id === v)?.name ?? v;
     if (field === "task_id" || field === "taskId") return tasks.find((t) => t.id === v)?.name ?? v;
     return v;
   };
@@ -168,7 +178,7 @@ function EntryRow({ e }: { e: TimeEntry }) {
   const editable = canEditEntry(e, me);
   const running = !e.end;
   const owner = s.users.find((u) => u.id === e.userId);
-  const project = s.projects.find((x) => x.id === e.projectId);
+  const client = s.clients.find((x) => x.id === e.clientId);
   const task = s.tasks.find((x) => x.id === e.taskId);
   const up = (patch: Partial<TimeEntry>) => s.updateEntry(e.id, patch);
 
@@ -200,30 +210,34 @@ function EntryRow({ e }: { e: TimeEntry }) {
       {/* tarefa */}
       <div className="min-w-0">
         {editable ? (
-          <TaskLinkPicker
-            projectId={e.projectId}
+          <TaskPicker
+            clientId={e.clientId}
             value={e.taskId}
-            onChange={(id, pid) => up({ taskId: id, ...(pid ? { projectId: pid } : {}) })}
+            onChange={(t) => up({ taskId: t?.id ?? null, ...(t ? { clientId: t.clientId } : {}) })}
           />
         ) : (
-          <span className="block truncate px-1.5 text-[13px] text-ink-2">{task?.name ?? ""}</span>
+          <span className="block truncate px-1.5 text-[13px] text-ink-2">
+            {task ? taskPath(task, s.tasks, s.clients, false) : ""}
+          </span>
         )}
       </div>
 
-      {/* projeto */}
+      {/* cliente */}
       <div className="min-w-0">
         {editable ? (
-          <ProjectPicker
-            value={e.projectId}
-            onChange={(id) => up({ projectId: id, taskId: null })}
+          <ClientPicker
+            value={e.clientId}
+            onChange={(id) =>
+              up({ clientId: id, ...(task && task.clientId !== id ? { taskId: null } : {}) })
+            }
           />
-        ) : project ? (
+        ) : client ? (
           <span className="flex items-center gap-2 px-1.5 text-[13px] text-ink-2">
             <span
               className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
-              style={{ background: project.color }}
+              style={{ background: client.color }}
             />
-            <span className="truncate">{project.name}</span>
+            <span className="truncate">{client.name}</span>
           </span>
         ) : null}
       </div>
@@ -271,7 +285,7 @@ function EntryRow({ e }: { e: TimeEntry }) {
             onClick={() =>
               s.startTimer({
                 description: e.description,
-                projectId: e.projectId,
+                clientId: e.clientId,
                 taskId: e.taskId,
                 tagIds: e.tagIds,
               })
@@ -321,7 +335,8 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
   const me = useMe();
   const addEntry = useStore((s) => s.addEntry);
   const [desc, setDesc] = useState("");
-  const [projectId, setProjectId] = useState<string | null>(null);
+  const tasks = useStore((s) => s.tasks);
+  const [clientId, setClientId] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
@@ -333,8 +348,8 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
   const save = () => {
     const base = startOfDay(parseISO(date)).toISOString();
     addEntry({
-      description: desc.trim() || "Sem descrição",
-      projectId,
+      description: desc.trim() || tasks.find((t) => t.id === taskId)?.name || "Sem descrição",
+      clientId,
       taskId,
       tagIds,
       start: withTime(base, from),
@@ -347,23 +362,31 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
   return (
     <Modal open={open} onClose={onClose} title="Adicionar horas manualmente">
       <div className="space-y-4">
-        <input
-          autoFocus
-          value={desc}
-          onChange={(e) => setDesc(e.target.value)}
-          placeholder="Descrição (ex.: Atendimento ao cliente)"
-          className="input"
-        />
         <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-raised px-1">
-          <TaskLinkPicker
-            projectId={projectId}
-            value={taskId}
-            onChange={(id, pid) => {
-              setTaskId(id);
-              if (pid) setProjectId(pid);
+          <ActivityInput
+            className="basis-full"
+            description={desc}
+            taskId={taskId}
+            onDescription={(text) => {
+              setDesc(text);
+              const linked = tasks.find((t) => t.id === taskId);
+              if (linked && text !== linked.name) setTaskId(null);
+            }}
+            onPick={({ description, task, clientId: cid, tagIds: tg }) => {
+              setDesc(description);
+              setTaskId(task?.id ?? null);
+              setClientId(cid);
+              setTagIds((cur) => [...new Set([...cur, ...tg])]);
             }}
           />
-          <ProjectPicker value={projectId} onChange={setProjectId} />
+          <ClientPicker
+            value={clientId}
+            onChange={(id) => {
+              setClientId(id);
+              const linked = tasks.find((t) => t.id === taskId);
+              if (linked && linked.clientId !== id) setTaskId(null);
+            }}
+          />
           <TagPicker value={tagIds} onChange={setTagIds} />
         </div>
         <div className="grid grid-cols-3 gap-3">
@@ -407,18 +430,18 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
 }
 
 function WeekGrid({ entries }: { entries: TimeEntry[] }) {
-  const projects = useStore((s) => s.projects);
+  const clients = useStore((s) => s.clients);
   const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const inWeek = entries.filter((e) => {
     const d = parseISO(e.start);
     return d >= week && d < addDays(week, 7);
   });
-  const rows = [...new Set(inWeek.map((e) => e.projectId ?? "none"))].map((pid) => ({
-    p: projects.find((x) => x.id === pid),
+  const rows = [...new Set(inWeek.map((e) => e.clientId ?? "none"))].map((pid) => ({
+    p: clients.find((x) => x.id === pid),
     cells: days.map((d) =>
       inWeek
-        .filter((e) => (e.projectId ?? "none") === pid && isSameDay(parseISO(e.start), d))
+        .filter((e) => (e.clientId ?? "none") === pid && isSameDay(parseISO(e.start), d))
         .reduce((a, e) => a + entryHours(e), 0),
     ),
   }));
@@ -450,7 +473,7 @@ function WeekGrid({ entries }: { entries: TimeEntry[] }) {
         <table className="w-full min-w-[760px] text-[13px]">
           <thead>
             <tr className="text-ink-3 text-[12px]">
-              <th className="px-4 py-2.5 text-left font-medium">Projeto</th>
+              <th className="px-4 py-2.5 text-left font-medium">Cliente</th>
               {days.map((d) => (
                 <th
                   key={d.toISOString()}
@@ -474,7 +497,7 @@ function WeekGrid({ entries }: { entries: TimeEntry[] }) {
                       className="h-2.5 w-2.5 rounded-[4px]"
                       style={{ background: r.p?.color ?? "#8A94A6" }}
                     />
-                    {r.p?.name ?? "Sem projeto"}
+                    {r.p?.name ?? "Sem cliente"}
                   </span>
                 </td>
                 {r.cells.map((c, j) => (
@@ -533,9 +556,9 @@ export default function Timesheet() {
     byDay.set(k, [...(byDay.get(k) ?? []), e]);
   });
   const weekStart = startOfWeek(now, { weekStartsOn: 1 });
-  const weekTotal = entries
+  const weekSeconds = entries
     .filter((e) => parseISO(e.start) >= weekStart)
-    .reduce((a, e) => a + entryHours(e, now), 0);
+    .reduce((a, e) => a + entrySeconds(e, now), 0);
 
   const dayTitle = (k: string) => {
     const d = parseISO(k);
@@ -584,38 +607,40 @@ export default function Timesheet() {
         <span className="text-[13px] text-ink-2">Esta semana</span>
         <span className="text-[13px] text-ink-2">
           Total da semana:{" "}
-          <b className="font-display text-[18px] text-ink tnum">{fmtClock(weekTotal * 3600)}</b>
+          <b className="font-display text-[18px] text-ink tnum">{fmtClock(weekSeconds)}</b>
         </span>
       </div>
 
       {view === "semana" ? (
         <WeekGrid entries={entries} />
       ) : (
-        <div className="space-y-4">
-          {[...byDay.entries()].map(([k, list]) => (
-            <div key={k} className="card overflow-hidden">
-              <div className="flex items-center justify-between bg-raised/60 px-4 py-2.5">
-                <span className="text-[13px] font-semibold first-letter:uppercase">
-                  {dayTitle(k)}
-                </span>
-                <span className="text-[12.5px] text-ink-3">
-                  Total:{" "}
-                  <b className="text-ink tnum">
-                    {fmtClock(list.reduce((a, e) => a + entrySeconds(e, now), 0))}
-                  </b>
-                </span>
+        <div className="-mx-1 overflow-x-auto px-1 pb-2">
+          <div className={cn("space-y-4", TABLE_MIN)}>
+            {[...byDay.entries()].map(([k, list]) => (
+              <div key={k} className="card overflow-hidden">
+                <div className="flex items-center justify-between bg-raised/60 px-4 py-2.5">
+                  <span className="text-[13px] font-semibold first-letter:uppercase">
+                    {dayTitle(k)}
+                  </span>
+                  <span className="text-[12.5px] text-ink-3">
+                    Total:{" "}
+                    <b className="text-ink tnum">
+                      {fmtClock(list.reduce((a, e) => a + entrySeconds(e, now), 0))}
+                    </b>
+                  </span>
+                </div>
+                <EntryHeader />
+                {list.map((e) => (
+                  <EntryRow key={e.id} e={e} />
+                ))}
               </div>
-              <EntryHeader />
-              {list.map((e) => (
-                <EntryRow key={e.id} e={e} />
-              ))}
-            </div>
-          ))}
-          {!entries.length && (
-            <div className="card p-10 text-center text-ink-3">
-              Nenhum registro ainda. Inicie o cronômetro acima.
-            </div>
-          )}
+            ))}
+            {!entries.length && (
+              <div className="card p-10 text-center text-ink-3">
+                Nenhum registro ainda. Inicie o cronômetro acima.
+              </div>
+            )}
+          </div>
         </div>
       )}
       <ManualEntryModal open={manual} onClose={() => setManual(false)} />
