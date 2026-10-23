@@ -7,7 +7,7 @@ import {
   Check,
   ChevronDown,
   Flame,
-  FolderKanban,
+  Building2,
   Layers,
   Save,
   Search,
@@ -33,7 +33,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Avatar, Popover } from "@/components/common";
 import { TaskTable } from "@/components/TaskTable";
-import { useWorkedByTask } from "./ProjectPage";
+import { useWorkedByTask } from "./ClientPage";
 
 type Draft = Pick<SavedView, "name" | "shared" | "filters" | "groupBy" | "sortBy">;
 
@@ -163,31 +163,22 @@ function FiltersBar({ draft, setDraft }: { draft: Draft; setDraft: (d: Draft) =>
         ))}
       </FilterButton>
       <FilterButton
-        icon={<FolderKanban className="h-3.5 w-3.5" />}
-        label="Projeto / cliente"
-        count={f.projectIds.length + f.clientIds.length}
+        icon={<Building2 className="h-3.5 w-3.5" />}
+        label="Cliente"
+        count={f.clientIds.length}
       >
-        <div className="label px-2.5 pb-1 pt-2">Clientes</div>
-        {s.clients.map((c) => (
-          <CheckRow
-            key={c.id}
-            on={f.clientIds.includes(c.id)}
-            onClick={() => setF({ clientIds: toggle(f.clientIds, c.id) })}
-          >
-            {c.name}
-          </CheckRow>
-        ))}
-        <div className="label px-2.5 pb-1 pt-3">Projetos</div>
-        {s.projects.map((p) => (
-          <CheckRow
-            key={p.id}
-            on={f.projectIds.includes(p.id)}
-            onClick={() => setF({ projectIds: toggle(f.projectIds, p.id) })}
-          >
-            <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: p.color }} />
-            {p.name}
-          </CheckRow>
-        ))}
+        {s.clients
+          .filter((c) => !c.archived)
+          .map((c) => (
+            <CheckRow
+              key={c.id}
+              on={f.clientIds.includes(c.id)}
+              onClick={() => setF({ clientIds: toggle(f.clientIds, c.id) })}
+            >
+              <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: c.color }} />
+              {c.name}
+            </CheckRow>
+          ))}
       </FilterButton>
       <FilterButton
         icon={<CircleDot className="h-3.5 w-3.5" />}
@@ -290,12 +281,12 @@ export default function SavedViewPage({ id }: { id: string }) {
       });
   }, [view?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ctx = { projects: s.projects, clients: s.clients, users: s.users, statuses: s.statuses };
+  const ctx = { clients: s.clients, users: s.users, statuses: s.statuses };
   const groups = useMemo(() => {
     if (!draft) return [];
     const list = sortTasks(filterTasks(s.tasks, draft.filters, ctx), draft.sortBy, ctx);
     return groupTasks(list, draft.groupBy, ctx);
-  }, [draft, s.tasks, s.projects, s.clients, s.users, s.statuses]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, s.tasks, s.clients, s.users, s.statuses]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!view || !draft) {
     return (
@@ -380,15 +371,7 @@ export default function SavedViewPage({ id }: { id: string }) {
 
       <TaskTable
         storageKey={`visao-${view.id}`}
-        defaultColumns={[
-          "assignee",
-          "workDate",
-          "status",
-          "project",
-          "dueDate",
-          "estimate",
-          "tags",
-        ]}
+        defaultColumns={["assignee", "workDate", "status", "client", "dueDate", "estimate"]}
         groups={groups}
         worked={worked}
         emptyText="Nenhuma tarefa com estes filtros."

@@ -30,7 +30,7 @@ import { Avatar, AvatarStack, Segmented, StatusPill, UrgentTag, useNow } from "@
 import { TimerBar } from "@/components/TimerBar";
 import { BarChart, HBarList } from "@/components/Charts";
 import { DoneToggle, WorkDate } from "@/components/TaskBits";
-import { useWorkedByTask } from "./ProjectPage";
+import { useWorkedByTask } from "./ClientPage";
 
 const DAY_CAPACITY = 8;
 const WORK_DAYS = 5;
@@ -221,15 +221,15 @@ export default function Dashboard() {
   const periodEntries = myEntries.filter((e) => inMine(e.start));
   const periodHours = periodEntries.reduce((a, e) => a + entryHours(e, now), 0);
   const periodDays = Array.from({ length: 7 }, (_, i) => addDays(mine.period.start, i));
-  const byProject = (() => {
+  const byClient = (() => {
     const m = new Map<string, number>();
     periodEntries.forEach((e) =>
-      m.set(e.projectId ?? "none", (m.get(e.projectId ?? "none") ?? 0) + entryHours(e, now)),
+      m.set(e.clientId ?? "none", (m.get(e.clientId ?? "none") ?? 0) + entryHours(e, now)),
     );
     return [...m.entries()]
       .map(([id, value]) => {
-        const p = s.projects.find((x) => x.id === id);
-        return { id, label: p?.name ?? "Sem projeto", value, color: p?.color ?? "#8A94A6" };
+        const c = s.clients.find((x) => x.id === id);
+        return { id, label: c?.name ?? "Sem cliente", value, color: c?.color ?? "#8A94A6" };
       })
       .sort((a, b) => b.value - a.value);
   })();
@@ -380,8 +380,8 @@ export default function Dashboard() {
             />
           ) : (
             <div className="min-h-[228px]">
-              <div className="mb-3 text-[12.5px] text-ink-3">Horas do dia por projeto</div>
-              <HBarList rows={byProject} />
+              <div className="mb-3 text-[12.5px] text-ink-3">Horas do dia por cliente</div>
+              <HBarList rows={byClient} />
             </div>
           )}
         </div>
@@ -395,7 +395,8 @@ export default function Dashboard() {
           </div>
           <div className="-mx-2 flex-1 space-y-0.5">
             {todayTasks.slice(0, 6).map((t) => {
-              const p = s.projects.find((x) => x.id === t.projectId);
+              const p = s.clients.find((x) => x.id === t.clientId);
+              const parent = t.parentId ? s.tasks.find((x) => x.id === t.parentId) : undefined;
               return (
                 <div
                   key={t.id}
@@ -413,6 +414,7 @@ export default function Dashboard() {
                     </span>
                     <span className="flex items-center gap-1.5 text-[12px] text-ink-3">
                       <span className="h-2 w-2 rounded-[3px]" style={{ background: p?.color }} />
+                      {parent ? `${parent.name} · ` : ""}
                       {p?.name} · <WorkDate task={t} />
                     </span>
                   </span>
@@ -432,43 +434,40 @@ export default function Dashboard() {
       <div className="grid gap-6 xl:grid-cols-[1.55fr_1fr]">
         <div className="card p-5">
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-[16px] font-semibold">Projetos</h2>
-            <Link to="/projetos" className="text-[12.5px] text-brand hover:underline">
+            <h2 className="text-[16px] font-semibold">Clientes</h2>
+            <Link to="/clientes" className="text-[12.5px] text-brand hover:underline">
               Ver todos
             </Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {s.projects
-              .filter((p) => !p.archived && (me.role === "admin" || p.memberIds.includes(me.id)))
-              .map((p) => {
-                const pt = s.tasks.filter((t) => t.projectId === p.id);
-                const done = pt.filter((t) => doneIds.has(t.statusId)).length;
-                const pct = pt.length ? Math.round((done / pt.length) * 100) : 0;
-                const hours = pt.reduce((a, t) => a + (worked.get(t.id) ?? 0), 0);
+            {s.clients
+              .filter((c) => !c.archived && (me.role === "admin" || c.memberIds.includes(me.id)))
+              .map((c) => {
+                const deliveries = s.tasks.filter((t) => t.clientId === c.id && !t.parentId);
+                const done = deliveries.filter((t) => doneIds.has(t.statusId)).length;
+                const pct = deliveries.length ? Math.round((done / deliveries.length) * 100) : 0;
+                const hours = s.entries
+                  .filter((e) => e.clientId === c.id)
+                  .reduce((a, e) => a + entryHours(e, now), 0);
                 return (
                   <Link
-                    key={p.id}
-                    to="/projetos/$id"
-                    params={{ id: p.id }}
+                    key={c.id}
+                    to="/clientes/$id"
+                    params={{ id: c.id }}
                     className="group rounded-xl border border-line bg-raised/50 p-4 transition-colors hover:border-brand/50 hover:bg-raised"
                   >
                     <div className="flex items-center gap-2.5">
                       <span
                         className="grid h-8 w-8 place-items-center rounded-lg text-[13px] font-bold text-white"
-                        style={{ background: p.color }}
+                        style={{ background: c.color }}
                       >
-                        {p.name[0]}
+                        {c.name[0]}
                       </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-[13.5px] font-semibold">{p.name}</div>
-                        <div className="truncate text-[11.5px] text-ink-3">
-                          {s.clients.find((c) => c.id === p.clientId)?.name}
-                        </div>
-                      </div>
+                      <div className="min-w-0 truncate text-[13.5px] font-semibold">{c.name}</div>
                     </div>
                     <div className="mt-4 flex justify-between text-[12px] text-ink-3 tnum">
                       <span>
-                        {done}/{pt.length} concluídas
+                        {done}/{deliveries.length} tarefas concluídas
                       </span>
                       <span className="font-medium text-ink">{pct}%</span>
                     </div>
@@ -477,7 +476,7 @@ export default function Dashboard() {
                     </div>
                     <div className="mt-3.5 flex items-center justify-between">
                       <AvatarStack
-                        users={s.users.filter((u) => p.memberIds.includes(u.id))}
+                        users={s.users.filter((u) => c.memberIds.includes(u.id))}
                         size={24}
                         max={3}
                       />

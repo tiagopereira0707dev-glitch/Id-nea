@@ -18,8 +18,9 @@ import type { TimeEntry } from "@/lib/types";
 import { DateRangePicker, RANGE_PRESETS, type DateRange } from "@/components/DateRangePicker";
 import { EntryEditModal } from "@/components/EntryEditModal";
 import { EditHistory } from "./Timesheet";
+import { taskPath } from "@/lib/tasks";
 
-type GroupBy = "projeto" | "cliente" | "colaborador" | "tarefa";
+type GroupBy = "cliente" | "colaborador" | "tarefa";
 
 export default function Reports() {
   const s = useStore();
@@ -28,9 +29,8 @@ export default function Reports() {
   const [range, setRange] = useState<DateRange>(() => RANGE_PRESETS[2]!.get()); // esta semana
   const [editing, setEditing] = useState<TimeEntry | null>(null);
   const [clientId, setClientId] = useState("");
-  const [projectId, setProjectId] = useState("");
   const [userId, setUserId] = useState(me.role === "admin" ? "" : me.id);
-  const [groupBy, setGroupBy] = useState<GroupBy>("projeto");
+  const [groupBy, setGroupBy] = useState<GroupBy>("cliente");
 
   const from = startOfDay(range.from);
   const to = startOfDay(range.to);
@@ -42,14 +42,12 @@ export default function Reports() {
         .filter((e) => {
           const d = parseISO(e.start);
           if (d < from || d >= toEnd || !e.end) return false;
-          const p = s.projects.find((x) => x.id === e.projectId);
-          if (projectId && e.projectId !== projectId) return false;
-          if (clientId && p?.clientId !== clientId) return false;
+          if (clientId && e.clientId !== clientId) return false;
           if (userId && e.userId !== userId) return false;
           return true;
         })
         .sort((a, b) => a.start.localeCompare(b.start)),
-    [s.entries, s.projects, from.getTime(), toEnd.getTime(), projectId, clientId, userId], // eslint-disable-line react-hooks/exhaustive-deps
+    [s.entries, from.getTime(), toEnd.getTime(), clientId, userId], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const total = rows.reduce((a, e) => a + entryHours(e), 0);
@@ -67,20 +65,15 @@ export default function Reports() {
   const groups = useMemo(() => {
     const m = new Map<string, HBarRow>();
     rows.forEach((e) => {
-      const p = s.projects.find((x) => x.id === e.projectId);
+      const c = s.clients.find((x) => x.id === e.clientId);
       let key = "",
         label = "",
         color: string | undefined,
         sub: string | undefined;
-      if (groupBy === "projeto") {
-        key = p?.id ?? "none";
-        label = p?.name ?? "Sem projeto";
-        color = p?.color ?? "#8A94A6";
-      }
       if (groupBy === "cliente") {
-        const c = s.clients.find((x) => x.id === p?.clientId);
         key = c?.id ?? "none";
         label = c?.name ?? "Sem cliente";
+        color = c?.color ?? "#8A94A6";
       }
       if (groupBy === "colaborador") {
         const u = s.users.find((x) => x.id === e.userId);
@@ -90,17 +83,18 @@ export default function Reports() {
       }
       if (groupBy === "tarefa") {
         const t = s.tasks.find((x) => x.id === e.taskId);
+        // a step is identified with its delivery: "SEO · Site institucional"
         key = t?.id ?? `desc:${e.description}`;
-        label = t?.name ?? e.description;
-        sub = t ? t.tema : "registro rápido";
-        color = p?.color;
+        label = t ? taskPath(t, s.tasks, s.clients, false) : e.description;
+        sub = t ? c?.name : `${c?.name ?? "sem cliente"} · registro rápido`;
+        color = c?.color;
       }
       const g = m.get(key) ?? { id: key, label, value: 0, color, sub };
       g.value += entryHours(e);
       m.set(key, g);
     });
     return [...m.values()].sort((a, b) => b.value - a.value);
-  }, [rows, groupBy, s.projects, s.clients, s.users, s.tasks]);
+  }, [rows, groupBy, s.clients, s.users, s.tasks]);
 
   // estimated vs worked for tasks touched in the period
   const taskTable = useMemo(() => {
@@ -111,15 +105,14 @@ export default function Reports() {
         const all = s.entries
           .filter((e) => e.taskId === id && e.end)
           .reduce((a, e) => a + entryHours(e), 0);
-        return { t, worked: all, project: s.projects.find((p) => p.id === t?.projectId) };
+        return { t, worked: all, client: s.clients.find((c) => c.id === t?.clientId) };
       })
       .filter((x) => x.t);
-  }, [rows, s.tasks, s.entries, s.projects]);
+  }, [rows, s.tasks, s.entries, s.clients]);
 
   const periodLabel = `${format(from, "dd/MM/yyyy")} – ${format(to, "dd/MM/yyyy")}`;
   const fileBase = `relatorio-${mode}-${format(from, "yyyyMMdd")}-${format(to, "yyyyMMdd")}`;
   const groupLabel = {
-    projeto: "Projeto",
     cliente: "Cliente",
     colaborador: "Colaborador",
     tarefa: "Tarefa",
@@ -143,7 +136,6 @@ export default function Reports() {
         "Data",
         "Colaborador",
         "Cliente",
-        "Projeto",
         "Tarefa",
         "Descrição",
         "Etiquetas",
@@ -152,13 +144,12 @@ export default function Reports() {
         "Horas",
       ],
       body: rows.map((e) => {
-        const p = s.projects.find((x) => x.id === e.projectId);
+        const t = s.tasks.find((x) => x.id === e.taskId);
         return [
           format(parseISO(e.start), "dd/MM/yyyy"),
           s.users.find((u) => u.id === e.userId)?.name ?? "",
-          s.clients.find((c) => c.id === p?.clientId)?.name ?? "",
-          p?.name ?? "",
-          s.tasks.find((t) => t.id === e.taskId)?.name ?? "",
+          s.clients.find((c) => c.id === e.clientId)?.name ?? "",
+          t ? taskPath(t, s.tasks, s.clients, false) : "",
           e.description,
           e.tagIds
             .map((id) => s.tags.find((t) => t.id === id)?.name)
@@ -169,7 +160,7 @@ export default function Reports() {
           Number(entryHours(e).toFixed(2)),
         ];
       }),
-      foot: ["Total", "", "", "", "", "", "", "", "", Number(total.toFixed(2))],
+      foot: ["Total", "", "", "", "", "", "", "", Number(total.toFixed(2))],
     };
   };
 
@@ -197,7 +188,7 @@ export default function Reports() {
     <div className="mx-auto max-w-[1300px] px-4 md:px-8 py-6 md:py-8">
       <PageHeader
         title="Relatórios"
-        subtitle={`Horas por cliente, projeto, colaborador e período · ${periodLabel}`}
+        subtitle={`Horas por cliente, tarefa, colaborador e período · ${periodLabel}`}
       >
         <Segmented
           value={mode}
@@ -256,30 +247,13 @@ export default function Reports() {
       {/* filters — one row above the charts */}
       <div className="card mb-6 flex flex-wrap items-center gap-2 p-3">
         <DateRangePicker value={range} onChange={setRange} />
-        <select
-          value={clientId}
-          onChange={(e) => {
-            setClientId(e.target.value);
-            setProjectId("");
-          }}
-          className={sel}
-        >
+        <select value={clientId} onChange={(e) => setClientId(e.target.value)} className={sel}>
           <option value="">Todos os clientes</option>
           {s.clients.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}
             </option>
           ))}
-        </select>
-        <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={sel}>
-          <option value="">Todos os projetos</option>
-          {s.projects
-            .filter((p) => !clientId || p.clientId === clientId)
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
         </select>
         {me.role === "admin" && (
           <select value={userId} onChange={(e) => setUserId(e.target.value)} className={sel}>
@@ -313,7 +287,6 @@ export default function Reports() {
                   onChange={(e) => setGroupBy(e.target.value as GroupBy)}
                   className="input h-8 w-auto"
                 >
-                  <option value="projeto">por projeto</option>
                   <option value="cliente">por cliente</option>
                   <option value="colaborador">por colaborador</option>
                   <option value="tarefa">por tarefa</option>
@@ -335,14 +308,14 @@ export default function Reports() {
                 <thead className="text-[12px] text-ink-3">
                   <tr>
                     <th className="px-5 py-2.5 text-left font-medium">Tarefa</th>
-                    <th className="px-3 text-left font-medium">Projeto</th>
+                    <th className="px-3 text-left font-medium">Cliente</th>
                     <th className="px-3 text-right font-medium">Estimado</th>
                     <th className="px-3 text-right font-medium">Realizado</th>
                     <th className="px-5 text-right font-medium">Diferença</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {taskTable.map(({ t, worked, project }) => {
+                  {taskTable.map(({ t, worked, client }) => {
                     const diff = worked - t.estimateHours;
                     return (
                       <tr
@@ -351,7 +324,7 @@ export default function Reports() {
                         className="cursor-pointer border-t border-line hover:bg-hover/60"
                       >
                         <td className="px-5 py-2.5">
-                          <div>{t.name}</div>
+                          <div>{taskPath(t, s.tasks, s.clients, false)}</div>
                           <div className="text-[12px] text-ink-3 truncate max-w-[360px]">
                             {t.tema}
                           </div>
@@ -360,9 +333,9 @@ export default function Reports() {
                           <span className="flex items-center gap-2">
                             <span
                               className="h-2.5 w-2.5 rounded-[4px]"
-                              style={{ background: project?.color }}
+                              style={{ background: client?.color }}
                             />
-                            {project?.name}
+                            {client?.name}
                           </span>
                         </td>
                         <td className="px-3 text-right tnum">{fmtHM(t.estimateHours)}</td>
@@ -401,7 +374,7 @@ export default function Reports() {
                   {[
                     "Data",
                     "Colaborador",
-                    "Projeto",
+                    "Cliente",
                     "Tarefa / descrição",
                     "Etiquetas",
                     "Horário",
@@ -418,7 +391,7 @@ export default function Reports() {
               </thead>
               <tbody>
                 {rows.map((e) => {
-                  const p = s.projects.find((x) => x.id === e.projectId);
+                  const p = s.clients.find((x) => x.id === e.clientId);
                   const t = s.tasks.find((x) => x.id === e.taskId);
                   return (
                     <tr
@@ -448,8 +421,10 @@ export default function Reports() {
                           {e.description}
                           <EditHistory e={e} />
                         </div>
-                        {t && t.name !== e.description && (
-                          <div className="text-[12px] text-ink-3">{t.name}</div>
+                        {t && (t.name !== e.description || t.parentId) && (
+                          <div className="text-[12px] text-ink-3">
+                            {taskPath(t, s.tasks, s.clients, false)}
+                          </div>
                         )}
                       </td>
                       <td className="px-4 text-ink-2">
