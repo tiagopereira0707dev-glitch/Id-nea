@@ -6,6 +6,7 @@ import {
   Check,
   ChevronDown,
   Columns3,
+  CornerDownRight,
   GripVertical,
   Plus,
   RotateCcw,
@@ -26,7 +27,7 @@ import { HoursInput } from "./HoursInput";
 export type ColumnId =
   | "workDate"
   | "dueDate"
-  | "project"
+  | "client"
   | "status"
   | "assignee"
   | "tema"
@@ -37,7 +38,7 @@ export type ColumnId =
 const COLUMN_DEFS: Record<ColumnId, { label: string; width: number; align?: "right" }> = {
   workDate: { label: "Data de trabalho", width: 124 },
   dueDate: { label: "Prazo máx.", width: 112 },
-  project: { label: "Projeto", width: 170 },
+  client: { label: "Cliente", width: 170 },
   status: { label: "Status", width: 180 },
   assignee: { label: "Responsável", width: 160 },
   tema: { label: "Tema", width: 200 },
@@ -304,7 +305,7 @@ export function TaskTagsCell({ task }: { task: Task }) {
 
 function Cell({ task, col, worked }: { task: Task; col: ColumnId; worked: number }) {
   const updateTask = useStore((s) => s.updateTask);
-  const project = useStore((s) => s.projects.find((p) => p.id === task.projectId));
+  const client = useStore((s) => s.clients.find((c) => c.id === task.clientId));
   const done = useTaskDone(task);
   switch (col) {
     case "workDate":
@@ -336,14 +337,14 @@ function Cell({ task, col, worked }: { task: Task; col: ColumnId; worked: number
         />
       );
     }
-    case "project":
+    case "client":
       return (
         <span className="flex min-w-0 items-center gap-2 px-1.5 text-[13px]">
           <span
             className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
-            style={{ background: project?.color }}
+            style={{ background: client?.color }}
           />
-          <span className="truncate">{project?.name}</span>
+          <span className="truncate">{client?.name}</span>
         </span>
       );
     case "status":
@@ -757,6 +758,7 @@ function Row({
         />
         <DoneToggle task={task} />
         <span className={cn("truncate", done && "text-ink-3 line-through")}>{task.name}</span>
+        <ParentLabel task={task} />
         {task.urgent && <UrgentTag small />}
         <TaskMeta task={task} />
       </div>
@@ -764,12 +766,29 @@ function Row({
         <div
           key={c}
           className="flex h-full min-w-0 items-center border-r border-line/60 px-1"
-          onClick={(e) => c !== "project" && c !== "tema" && c !== "worked" && e.stopPropagation()}
+          onClick={(e) => c !== "client" && c !== "tema" && c !== "worked" && e.stopPropagation()}
         >
           <Cell task={task} col={c} worked={worked} />
         </div>
       ))}
       <div />
     </div>
+  );
+}
+
+/** For a step (subtask), the delivery it belongs to: "· Site institucional". */
+function ParentLabel({ task }: { task: Task }) {
+  const parent = useStore((s) =>
+    task.parentId ? s.tasks.find((t) => t.id === task.parentId) : undefined,
+  );
+  if (!parent) return null;
+  return (
+    <span
+      className="flex min-w-0 shrink items-center gap-1 truncate text-[12.5px] text-ink-3"
+      title={`Etapa de ${parent.name}`}
+    >
+      <CornerDownRight className="h-3 w-3 shrink-0" />
+      <span className="truncate">{parent.name}</span>
+    </span>
   );
 }

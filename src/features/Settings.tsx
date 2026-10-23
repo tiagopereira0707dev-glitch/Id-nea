@@ -14,11 +14,12 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
+import { TemplatesEditor } from "@/components/TemplatesEditor";
 import { isCloud } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, PageHeader, StatusPill, onColor } from "@/components/common";
 
-type Tab = "marca" | "status" | "etiquetas" | "equipe" | "migracao";
+type Tab = "marca" | "status" | "etiquetas" | "modelos" | "equipe" | "migracao";
 
 function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
@@ -287,8 +288,9 @@ function Team() {
       <div className="border-b border-line px-5 py-4">
         <h3 className="text-[15px] font-semibold">Equipe e permissões</h3>
         <p className="mt-1 text-[13px] text-ink-3">
-          <b>Administrador</b>: gerencia projetos, status, equipe e pode corrigir horas de qualquer
-          dia. <b>Membro</b>: trabalha nas tarefas e edita as próprias horas apenas no mesmo dia.
+          <b>Administrador</b>: gerencia clientes, status, modelos, equipe e pode corrigir horas de
+          qualquer dia. <b>Membro</b>: trabalha nas tarefas e edita as próprias horas apenas no
+          mesmo dia.
         </p>
       </div>
       {users.map((u) => (
@@ -393,13 +395,13 @@ function Migration() {
           {
             name: "Asana",
             color: "#F06A6A",
-            what: "Projetos, seções, tarefas, subtarefas, responsáveis, datas, status, comentários e anexos",
+            what: "Projetos (viram clientes), seções, tarefas, subtarefas, responsáveis, datas, status, comentários e anexos",
             field: "Personal Access Token",
           },
           {
             name: "Clockify",
             color: "#03A9F4",
-            what: "Registros de horas, projetos, clientes, etiquetas e usuários",
+            what: "Registros de horas, clientes, etiquetas e usuários",
             field: "API Key",
           },
         ].map((x) => (
@@ -437,7 +439,7 @@ function Migration() {
         <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-ok" />
         <p className="text-[13px] text-ink-2">
           Após a importação é gerado um relatório de validação (totais de tarefas e horas por
-          projeto, origem × destino). Os tokens podem ser revogados logo depois.
+          cliente, origem × destino). Os tokens podem ser revogados logo depois.
         </p>
       </div>
       {!isCloud && (
@@ -469,6 +471,7 @@ export default function Settings() {
     ["marca", "Marca"],
     ["status", "Status"],
     ["etiquetas", "Etiquetas"],
+    ["modelos", "Modelos"],
     ["equipe", "Equipe"],
     ["migracao", "Migração"],
   ];
@@ -492,6 +495,7 @@ export default function Settings() {
       {tab === "marca" && <Brand />}
       {tab === "status" && <Statuses />}
       {tab === "etiquetas" && <Tags />}
+      {tab === "modelos" && <TemplatesEditor />}
       {tab === "equipe" && <Team />}
       {tab === "migracao" && <Migration />}
     </div>

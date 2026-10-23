@@ -15,8 +15,8 @@ import type { Task } from "@/lib/types";
 import { layoutMyTasks } from "@/lib/myTasks";
 import { PageHeader, Popover, Segmented } from "@/components/common";
 import { TaskTable, type TaskGroup } from "@/components/TaskTable";
-import { useWorkedByTask } from "./ProjectPage";
-import { CalendarView } from "./project/CalendarView";
+import { useWorkedByTask } from "./ClientPage";
+import { CalendarView } from "./client/CalendarView";
 
 type Mode = "secoes" | "datas" | "calendario";
 
@@ -135,7 +135,7 @@ export default function MyTasks() {
               Mover para baixo
             </button>
           )}
-          {mySectionCount > 1 && (
+          {mySectionCount > 1 && !s.mySections.find((m) => m.id === g.id)?.inbox && (
             <button
               onClick={() => {
                 if (
@@ -189,7 +189,7 @@ export default function MyTasks() {
       ) : (
         <TaskTable
           storageKey="minhas-tarefas"
-          defaultColumns={["workDate", "project", "status", "dueDate", "estimate", "worked"]}
+          defaultColumns={["workDate", "client", "status", "dueDate", "estimate", "worked"]}
           groups={groups}
           worked={worked}
           onMove={mode === "secoes" ? s.moveMyTask : undefined}

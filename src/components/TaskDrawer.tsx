@@ -15,11 +15,16 @@ import {
   Clock3,
   AlertTriangle,
   Tag as TagIcon,
+  CornerUpLeft,
+  ListTree,
 } from "lucide-react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useMe, useRunning, useStore } from "@/store/useStore";
-import { cn, entryHours, fmtDec, fmtHM, uid } from "@/lib/utils";
+import { cn, entryHours, fmtDec, fmtHM } from "@/lib/utils";
+import { rollup, taskPath } from "@/lib/tasks";
+import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
+import type { Task } from "@/lib/types";
 import { Avatar, Popover, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { HoursInput } from "./HoursInput";
@@ -65,18 +70,26 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const now = useNow();
   const task = s.tasks.find((t) => t.id === id);
   const [comment, setComment] = useState("");
-  const [newSub, setNewSub] = useState("");
+  const [newStep, setNewStep] = useState("");
   const [tab, setTab] = useState<"comentarios" | "atividade" | "horas">("comentarios");
 
   const entries = useMemo(() => s.entries.filter((e) => e.taskId === id), [s.entries, id]);
   if (!task) return null;
 
-  const project = s.projects.find((p) => p.id === task.projectId);
+  const client = s.clients.find((c) => c.id === task.clientId);
+  const parent = task.parentId ? s.tasks.find((t) => t.id === task.parentId) : undefined;
   const sections = s.sections
-    .filter((x) => x.projectId === task.projectId)
+    .filter((x) => x.clientId === task.clientId)
     .sort((a, b) => a.order - b.order);
-  const members = s.users.filter((u) => project?.memberIds.includes(u.id));
+  const members = s.users.filter((u) => client?.memberIds.includes(u.id));
   const worked = entries.reduce((a, e) => a + entryHours(e, now), 0);
+  // a delivery shows its own figures plus every step's (each entry counted once)
+  const workedById = new Map<string, number>();
+  s.entries.forEach(
+    (e) =>
+      e.taskId && workedById.set(e.taskId, (workedById.get(e.taskId) ?? 0) + entryHours(e, now)),
+  );
+  const total = rollup(task, s.tasks, workedById);
   const runningHere = running?.taskId === id;
   const late = task.workDate && task.dueDate && task.workDate > task.dueDate;
   const up = (patch: Parameters<typeof s.updateTask>[1]) => s.updateTask(id, patch);
@@ -123,9 +136,9 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             onClick={() =>
               s.startTimer({
                 description: task.name,
-                projectId: task.projectId,
+                clientId: task.clientId,
                 taskId: id,
-                tagIds: [],
+                tagIds: task.tagIds,
               })
             }
             className="btn-primary h-8 text-[12.5px]"
@@ -154,21 +167,32 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 pt-5 pb-6 space-y-5">
-          <div className="flex items-center gap-2 text-[12.5px] text-ink-3">
-            <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: project?.color }} />
-            {project?.name}
+          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
+            <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: client?.color }} />
+            {client?.name}
             <span>/</span>
-            <select
-              value={task.sectionId}
-              onChange={(e) => s.moveTask(id, e.target.value, null)}
-              className="bg-transparent text-ink-2 outline-none hover:text-ink cursor-pointer"
-            >
-              {sections.map((x) => (
-                <option key={x.id} value={x.id} className="bg-raised">
-                  {x.name}
-                </option>
-              ))}
-            </select>
+            {parent ? (
+              <button
+                onClick={() => s.openTask(parent.id)}
+                className="inline-flex items-center gap-1 rounded-md bg-brand/10 px-2 py-0.5 font-medium text-brand hover:bg-brand/20"
+                title="Abrir a tarefa principal"
+              >
+                <CornerUpLeft className="h-3.5 w-3.5" />
+                Etapa de {parent.name}
+              </button>
+            ) : (
+              <select
+                value={task.sectionId}
+                onChange={(e) => s.moveTask(id, e.target.value, null)}
+                className="cursor-pointer bg-transparent text-ink-2 outline-none hover:text-ink"
+              >
+                {sections.map((x) => (
+                  <option key={x.id} value={x.id} className="bg-raised">
+                    {x.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <input
@@ -301,7 +325,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                       {s.tasks
                         .filter(
                           (x) =>
-                            x.projectId === task.projectId &&
+                            x.clientId === task.clientId &&
                             x.id !== id &&
                             !task.dependsOn.includes(x.id),
                         )
@@ -314,7 +338,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                             }}
                             className="w-full rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-hover truncate"
                           >
-                            {x.name}
+                            {taskPath(x, s.tasks, s.clients, false)}
                           </button>
                         ))}
                     </div>
@@ -326,13 +350,22 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
           {/* estimate vs worked */}
           <div className="rounded-xl border border-line bg-raised p-4">
-            <div className="flex items-baseline justify-between mb-2.5">
-              <span className="label">Estimado × trabalhado</span>
+            <div className="mb-2.5 flex items-baseline justify-between">
+              <span className="label">
+                {total.steps.length ? "Entrega completa (com etapas)" : "Estimado × trabalhado"}
+              </span>
               <span className="text-[13px] text-ink-2 tnum">
-                <b className="text-ink">{fmtHM(worked)}</b> de {fmtHM(task.estimateHours)}
+                <b className="text-ink">{fmtHM(total.worked)}</b> de {fmtHM(total.estimate)}
               </span>
             </div>
-            <EstimateBar estimate={task.estimateHours} worked={worked} />
+            <EstimateBar estimate={total.estimate} worked={total.worked} />
+            {total.steps.length > 0 && (
+              <p className="mt-2 text-[12px] text-ink-3 tnum">
+                Coordenação (esta tarefa): {fmtHM(worked)} de {fmtHM(task.estimateHours)} · etapas:{" "}
+                {fmtHM(total.worked - worked)} de {fmtHM(total.estimate - task.estimateHours)}. Cada
+                apontamento é contado uma vez.
+              </p>
+            )}
           </div>
 
           <div>
@@ -348,69 +381,49 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
           <Attachments task={task} />
 
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="label">Subtarefas</span>
-              <span className="text-[12px] text-ink-3 tnum">
-                {task.subtasks.filter((x) => x.done).length}/{task.subtasks.length}
-              </span>
-            </div>
-            <div className="space-y-0.5">
-              {task.subtasks.map((st) => (
-                <div
-                  key={st.id}
-                  className="group flex items-center gap-2.5 rounded-lg px-2 h-9 hover:bg-hover"
-                >
-                  <button
-                    onClick={() =>
-                      up({
-                        subtasks: task.subtasks.map((x) =>
-                          x.id === st.id ? { ...x, done: !x.done } : x,
-                        ),
-                      })
+          {!parent && (
+            <div>
+              <div className="mb-2 flex items-center justify-between">
+                <span className="label flex items-center gap-1.5">
+                  <ListTree className="h-3.5 w-3.5" />
+                  Etapas (subtarefas)
+                </span>
+                {total.steps.length > 0 && (
+                  <span className="text-[12px] text-ink-3 tnum">
+                    {
+                      total.steps.filter((x) => s.statuses.find((st) => st.id === x.statusId)?.done)
+                        .length
                     }
-                    className={cn(
-                      "grid h-[18px] w-[18px] place-items-center rounded-full border",
-                      st.done ? "bg-ok border-ok" : "border-ink-3",
-                    )}
-                  >
-                    {st.done && <Check className="h-3 w-3 text-white" />}
-                  </button>
-                  <span
-                    className={cn("flex-1 text-[13.5px]", st.done && "line-through text-ink-3")}
-                  >
-                    {st.title}
+                    /{total.steps.length} concluídas
                   </span>
-                  <button
-                    onClick={() => up({ subtasks: task.subtasks.filter((x) => x.id !== st.id) })}
-                    className="opacity-0 group-hover:opacity-100 text-ink-3 hover:text-danger"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ))}
-              <div className="flex items-center gap-2.5 px-2 h-9">
-                <Plus className="h-4 w-4 text-ink-3" />
-                <input
-                  value={newSub}
-                  onChange={(e) => setNewSub(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && newSub.trim()) {
-                      up({
-                        subtasks: [
-                          ...task.subtasks,
-                          { id: uid(), title: newSub.trim(), done: false },
-                        ],
-                      });
-                      setNewSub("");
-                    }
-                  }}
-                  placeholder="Adicionar subtarefa e pressionar Enter"
-                  className="flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-ink-3"
-                />
+                )}
               </div>
+              <div className="overflow-hidden rounded-xl border border-line">
+                {total.steps.map((st) => (
+                  <StepRow key={st.id} step={st} worked={workedById.get(st.id) ?? 0} />
+                ))}
+                <div className="flex h-10 items-center gap-2.5 px-3">
+                  <Plus className="h-4 w-4 text-ink-3" />
+                  <input
+                    value={newStep}
+                    onChange={(e) => setNewStep(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newStep.trim()) {
+                        s.addSubtask(id, newStep.trim());
+                        setNewStep("");
+                      }
+                    }}
+                    placeholder="Adicionar etapa e pressionar Enter"
+                    className="flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-ink-3"
+                  />
+                </div>
+              </div>
+              <p className="mt-1.5 text-[12px] text-ink-3">
+                Cada etapa tem responsável, datas, status e estimativa próprios e aparece na pauta
+                de quem a executa.
+              </p>
             </div>
-          </div>
+          )}
         </div>
 
         {/* tabs */}
@@ -573,6 +586,43 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** One step of a delivery, editable in place; click the name to open it. */
+function StepRow({ step, worked }: { step: Task; worked: number }) {
+  const updateTask = useStore((s) => s.updateTask);
+  const openTask = useStore((s) => s.openTask);
+  const done = useTaskDone(step);
+  return (
+    <div className="group flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-1.5 last:border-b-0 hover:bg-hover/50">
+      <DoneToggle task={step} />
+      <button
+        onClick={() => openTask(step.id)}
+        className={cn(
+          "min-w-0 flex-1 truncate text-left text-[13.5px] hover:underline",
+          done && "text-ink-3 line-through",
+        )}
+      >
+        {step.name}
+      </button>
+      <AssigneePicker task={step} withName={false} />
+      <input
+        type="date"
+        value={step.workDate ?? ""}
+        onChange={(e) => updateTask(step.id, { workDate: e.target.value || null })}
+        className="input h-7 w-[132px] px-2 text-[12px]"
+        title="Data de trabalho"
+        aria-label={`Data de trabalho de ${step.name}`}
+      />
+      <StatusSelect value={step.statusId} onChange={(v) => updateTask(step.id, { statusId: v })} />
+      <span
+        className="w-[86px] text-right text-[12px] text-ink-3 tnum"
+        title="Trabalhado / estimado"
+      >
+        {fmtDec(worked)} / {fmtDec(step.estimateHours)} h
+      </span>
     </div>
   );
 }

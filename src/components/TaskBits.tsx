@@ -54,7 +54,7 @@ export function WorkDate({ task }: { task: Task }) {
 
 export function AssigneePicker({ task, withName = true }: { task: Task; withName?: boolean }) {
   const users = useStore((s) => s.users);
-  const project = useStore((s) => s.projects.find((p) => p.id === task.projectId));
+  const client = useStore((s) => s.clients.find((c) => c.id === task.clientId));
   const updateTask = useStore((s) => s.updateTask);
   const u = users.find((x) => x.id === task.assigneeId);
   return (
@@ -69,7 +69,7 @@ export function AssigneePicker({ task, withName = true }: { task: Task; withName
       {(close) => (
         <div className="w-56 p-1">
           {users
-            .filter((x) => project?.memberIds.includes(x.id))
+            .filter((x) => client?.memberIds.includes(x.id))
             .map((x) => (
               <button
                 key={x.id}
@@ -92,13 +92,19 @@ export function AssigneePicker({ task, withName = true }: { task: Task; withName
 
 export function TaskMeta({ task }: { task: Task }) {
   const comments = useStore((s) => s.comments.filter((c) => c.taskId === task.id).length);
-  const subDone = task.subtasks.filter((x) => x.done).length;
+  // steps of a delivery: done / total
+  const steps = useStore((s) => {
+    const kids = s.tasks.filter((t) => t.parentId === task.id);
+    if (!kids.length) return null;
+    const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+    return `${kids.filter((t) => doneIds.has(t.statusId)).length}/${kids.length}`;
+  });
   return (
     <span className="inline-flex items-center gap-2.5 text-[12px] text-ink-3">
-      {task.subtasks.length > 0 && (
-        <span className="inline-flex items-center gap-1">
+      {steps && (
+        <span className="inline-flex items-center gap-1" title="Etapas concluídas">
           <ListChecks className="h-3.5 w-3.5" />
-          {subDone}/{task.subtasks.length}
+          {steps}
         </span>
       )}
       {comments > 0 && (
