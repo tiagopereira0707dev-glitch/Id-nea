@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import Projects from "@/features/Projects";
+import Clients from "@/features/Clients";
 
-export const Route = createFileRoute("/projetos/")({
-  head: () => ({ meta: [{ title: "Projetos · Idônea Workspace" }] }),
-  component: Projects,
+export const Route = createFileRoute("/clientes/")({
+  head: () => ({ meta: [{ title: "Clientes · Idônea Workspace" }] }),
+  component: Clients,
 });

@@ -40,7 +40,7 @@ function BrandPanel() {
         <ul className="space-y-3 text-[14px] text-white/80">
           <li className="flex items-center gap-3">
             <LayoutGrid className="h-4 w-4 text-[#00AEEF]" />
-            Lista, quadro e calendário por projeto
+            Clientes, tarefas e etapas com responsáveis
           </li>
           <li className="flex items-center gap-3">
             <Clock3 className="h-4 w-4 text-[#00AEEF]" />

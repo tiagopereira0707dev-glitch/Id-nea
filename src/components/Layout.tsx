@@ -7,7 +7,7 @@ import {
   ChevronDown,
   LogOut,
   Clock3,
-  FolderKanban,
+  Building2,
   LayoutDashboard,
   Menu,
   Moon,
@@ -20,11 +20,13 @@ import {
 import { useMe, useStore } from "@/store/useStore";
 import { isCloud, supabase } from "@/integrations/supabase/client";
 import { emptyFilters } from "@/lib/seed";
+import { taskPath } from "@/lib/tasks";
+import { norm } from "./TimerBar";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
 import { TaskDrawer } from "./TaskDrawer";
-import { NewProjectModal } from "./NewProjectModal";
+import { NewClientModal } from "./NewClientModal";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 
@@ -33,7 +35,7 @@ const nav = [
   { to: "/minhas-tarefas", label: "Minhas tarefas", icon: CheckSquare, end: false },
   { to: "/horas", label: "Controle de horas", icon: Clock3, end: false },
   { to: "/relatorios", label: "Relatórios", icon: BarChart3, end: false },
-  { to: "/projetos", label: "Projetos", icon: FolderKanban, end: true },
+  { to: "/clientes", label: "Clientes", icon: Building2, end: true },
 ] as const;
 
 function useIsActive() {
@@ -108,8 +110,9 @@ function Favorites({
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const projects = useStore((s) => s.projects.filter((p) => !p.archived));
-  const clients = useStore((s) => s.clients);
+  const clients = useStore((s) =>
+    s.clients.filter((c) => !c.archived).sort((a, b) => a.name.localeCompare(b.name)),
+  );
   const me = useMe();
   const [newOpen, setNewOpen] = useState(false);
   const isActive = useIsActive();
@@ -146,45 +149,41 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
       <Favorites onNavigate={onNavigate} isActive={isActive} />
 
-      <div className="mt-6 px-5 flex items-center justify-between">
-        <span className="label">Projetos</span>
+      <div className="mt-6 flex items-center justify-between px-5">
+        <span className="label">Clientes</span>
         {me.role === "admin" && (
           <button
             className="icon-btn h-6 w-6"
             onClick={() => setNewOpen(true)}
-            aria-label="Novo projeto"
+            aria-label="Novo cliente"
           >
             <Plus className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
-      <div className="mt-2 flex-1 overflow-y-auto px-3 pb-3 space-y-3">
-        {clients.map((c) => {
-          const list = projects.filter((p) => p.clientId === c.id);
-          if (!list.length) return null;
-          return (
-            <div key={c.id}>
-              <div className="px-3 pb-1 text-[11px] text-ink-3 truncate">{c.name}</div>
-              {list.map((p) => (
-                <Link
-                  key={p.id}
-                  to="/projetos/$id"
-                  params={{ id: p.id }}
-                  onClick={onNavigate}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-lg px-3 h-8 text-[13px] transition-colors",
-                    isActive(`/projetos/${p.id}`)
-                      ? "bg-hover text-ink font-medium"
-                      : "text-ink-2 hover:bg-hover hover:text-ink",
-                  )}
-                >
-                  <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: p.color }} />
-                  <span className="truncate">{p.name}</span>
-                </Link>
-              ))}
-            </div>
-          );
-        })}
+      <div className="mt-1.5 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
+        {clients
+          .filter((c) => me.role === "admin" || c.memberIds.includes(me.id))
+          .map((c) => (
+            <Link
+              key={c.id}
+              to="/clientes/$id"
+              params={{ id: c.id }}
+              onClick={onNavigate}
+              className={cn(
+                "flex h-8 items-center gap-2.5 rounded-lg px-3 text-[13px] transition-colors",
+                isActive(`/clientes/${c.id}`)
+                  ? "bg-hover font-medium text-ink"
+                  : "text-ink-2 hover:bg-hover hover:text-ink",
+              )}
+            >
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+                style={{ background: c.color }}
+              />
+              <span className="truncate">{c.name}</span>
+            </Link>
+          ))}
       </div>
 
       <div className="border-t border-line p-3 space-y-0.5">
@@ -200,7 +199,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
         <ThemeToggle />
       </div>
-      <NewProjectModal open={newOpen} onClose={() => setNewOpen(false)} />
+      <NewClientModal open={newOpen} onClose={() => setNewOpen(false)} />
     </div>
   );
 }
@@ -367,21 +366,23 @@ function UserMenu() {
 function SearchBox() {
   const [q, setQ] = useState("");
   const tasks = useStore((s) => s.tasks);
-  const projects = useStore((s) => s.projects);
+  const clients = useStore((s) => s.clients);
   const openTask = useStore((s) => s.openTask);
   const navigate = useNavigate();
   const term = q.trim().toLowerCase();
   const hitsT = term
-    ? tasks.filter((t) => `${t.name} ${t.tema}`.toLowerCase().includes(term)).slice(0, 6)
+    ? tasks
+        .filter((t) => norm(`${taskPath(t, tasks, clients)} ${t.tema}`).includes(norm(term)))
+        .slice(0, 6)
     : [];
-  const hitsP = term ? projects.filter((p) => p.name.toLowerCase().includes(term)).slice(0, 3) : [];
+  const hitsP = term ? clients.filter((c) => norm(c.name).includes(norm(term))).slice(0, 3) : [];
   return (
     <div className="relative w-full max-w-md">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        placeholder="Buscar tarefas, temas, projetos…"
+        placeholder="Buscar tarefas, etapas, clientes…"
         className="input pl-9 bg-surface"
       />
       {term && (
@@ -390,14 +391,14 @@ function SearchBox() {
             <button
               key={p.id}
               onClick={() => {
-                navigate({ to: "/projetos/$id", params: { id: p.id } });
+                navigate({ to: "/clientes/$id", params: { id: p.id } });
                 setQ("");
               }}
               className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-hover text-[13px]"
             >
               <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: p.color }} />
               {p.name}
-              <span className="ml-auto text-[11px] text-ink-3">Projeto</span>
+              <span className="ml-auto text-[11px] text-ink-3">Cliente</span>
             </button>
           ))}
           {hitsT.map((t) => (
@@ -410,7 +411,10 @@ function SearchBox() {
               className="flex w-full flex-col items-start rounded-lg px-3 py-2 hover:bg-hover"
             >
               <span className="text-[13px]">{t.name}</span>
-              <span className="text-[11.5px] text-ink-3 truncate max-w-full">{t.tema}</span>
+              <span className="max-w-full truncate text-[11.5px] text-ink-3">
+                {taskPath(t, tasks, clients).split(" · ").slice(1).join(" · ")}
+                {t.tema && ` · ${t.tema}`}
+              </span>
             </button>
           ))}
           {!hitsP.length && !hitsT.length && (

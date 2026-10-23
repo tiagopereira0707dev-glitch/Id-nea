@@ -15,11 +15,13 @@ import { ptBR } from "date-fns/locale";
 import { useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { taskPath } from "@/lib/tasks";
 
 /** Month calendar by "data de trabalho". Drag a task onto a day to reschedule it. */
 export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProject?: boolean }) {
   const statuses = useStore((s) => s.statuses);
-  const projects = useStore((s) => s.projects);
+  const clients = useStore((s) => s.clients);
+  const allTasks = useStore((s) => s.tasks);
   const updateTask = useStore((s) => s.updateTask);
   const openTask = useStore((s) => s.openTask);
   const [month, setMonth] = useState(() => startOfMonth(new Date()));
@@ -113,7 +115,7 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
                   <div className="space-y-1">
                     {list.slice(0, 4).map((t) => {
                       const st = statuses.find((x) => x.id === t.statusId);
-                      const p = projects.find((x) => x.id === t.projectId);
+
                       return (
                         <button
                           key={t.id}
@@ -125,7 +127,7 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
                             st?.done && "opacity-60 line-through",
                           )}
                           style={{ borderLeftColor: st?.color }}
-                          title={`${t.name} · ${st?.name}${showProject && p ? ` · ${p.name}` : ""}`}
+                          title={`${taskPath(t, allTasks, clients, !!showProject)} · ${st?.name}`}
                         >
                           {t.urgent && <Flame className="h-3 w-3 shrink-0 text-danger" />}
                           <span className="truncate">{t.name}</span>

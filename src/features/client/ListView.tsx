@@ -8,6 +8,8 @@ import {
   Trash2,
   Pencil,
   AlertTriangle,
+  ChevronRight,
+  CornerDownRight,
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
 import type { Section, Task } from "@/lib/types";
@@ -15,7 +17,8 @@ import { cn, dayLabel, fmtDec } from "@/lib/utils";
 import { Popover, StatusSelect, UrgentTag } from "@/components/common";
 import { AssigneePicker, DoneToggle, TaskMeta, WorkDate, useTaskDone } from "@/components/TaskBits";
 import { HoursInput } from "@/components/HoursInput";
-import { applyFilters, useWorkedByTask, type Filters } from "../ProjectPage";
+import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
+import { rollup } from "@/lib/tasks";
 
 // Same column set the team uses today in Asana, plus "Trabalhado" from the native timer.
 const COLS = "grid-cols-[minmax(250px,2.2fr)_minmax(160px,1.5fr)_156px_112px_184px_72px_92px_96px]";
@@ -40,25 +43,36 @@ function HeaderRow() {
 
 function Row({
   task,
+  estimate,
   worked,
   onDragOver,
   dropBefore,
+  step = false,
+  stepCount = 0,
+  expanded = false,
+  onToggle,
 }: {
   task: Task;
+  /** own estimate, or delivery + steps when the task has steps */
+  estimate: number;
   worked: number;
-  onDragOver: (e: React.DragEvent) => void;
-  dropBefore: boolean;
+  onDragOver?: (e: React.DragEvent) => void;
+  dropBefore?: boolean;
+  step?: boolean;
+  stepCount?: number;
+  expanded?: boolean;
+  onToggle?: () => void;
 }) {
   const updateTask = useStore((s) => s.updateTask);
   const openTask = useStore((s) => s.openTask);
   const done = useTaskDone(task);
   const late = !!task.workDate && !!task.dueDate && task.workDate > task.dueDate;
-  const over = task.estimateHours > 0 && worked > task.estimateHours;
+  const over = estimate > 0 && worked > estimate;
   const cell = "px-3 h-full flex items-center border-r border-line/60 min-w-0";
 
   return (
     <div
-      draggable
+      draggable={!step}
       onDragStart={(e) => {
         e.dataTransfer.setData("text/task", task.id);
         e.dataTransfer.effectAllowed = "move";
@@ -66,14 +80,34 @@ function Row({
       onDragOver={onDragOver}
       onClick={() => openTask(task.id)}
       className={cn(
-        "group relative grid h-11 items-center border-b border-line/60 text-[13.5px] hover:bg-hover/60 cursor-pointer",
+        "group relative grid h-11 cursor-pointer items-center border-b border-line/60 text-[13.5px] hover:bg-hover/60",
+        step && "bg-raised/40 text-[13px]",
         COLS,
         dropBefore &&
           "before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-brand",
       )}
     >
       <div className={cn(cell, "gap-2 pl-1")}>
-        <GripVertical className="h-4 w-4 shrink-0 text-ink-3 opacity-0 group-hover:opacity-100 cursor-grab" />
+        {step ? (
+          <CornerDownRight className="ml-6 h-3.5 w-3.5 shrink-0 text-ink-3" />
+        ) : (
+          <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-ink-3 opacity-0 group-hover:opacity-100" />
+        )}
+        {stepCount > 0 ? (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle?.();
+            }}
+            className="-ml-1 grid h-5 w-5 shrink-0 place-items-center rounded text-ink-3 hover:bg-hover hover:text-ink"
+            aria-label={expanded ? "Recolher etapas" : "Mostrar etapas"}
+            title={expanded ? "Recolher etapas" : "Mostrar etapas"}
+          >
+            <ChevronRight
+              className={cn("h-3.5 w-3.5 transition-transform", expanded && "rotate-90")}
+            />
+          </button>
+        ) : null}
         <DoneToggle task={task} />
         <span className={cn("truncate", done && "text-ink-3 line-through")}>{task.name}</span>
         {task.urgent && <UrgentTag small />}
@@ -94,11 +128,21 @@ function Row({
           onChange={(v) => updateTask(task.id, { statusId: v })}
         />
       </div>
-      <div className={cn(cell, "justify-end")} onClick={(e) => e.stopPropagation()}>
-        <HoursInput
-          value={task.estimateHours}
-          onChange={(v) => updateTask(task.id, { estimateHours: v })}
-        />
+      <div
+        className={cn(cell, "justify-end")}
+        onClick={(e) => stepCount === 0 && e.stopPropagation()}
+      >
+        {stepCount > 0 ? (
+          // a delivery's hours are the sum of its steps (+ its own coordination estimate)
+          <span className="w-full px-1 text-right tnum" title="Inclui as etapas">
+            {fmtDec(estimate)}
+          </span>
+        ) : (
+          <HoursInput
+            value={task.estimateHours}
+            onChange={(v) => updateTask(task.id, { estimateHours: v })}
+          />
+        )}
       </div>
       <div
         className={cn(
@@ -147,8 +191,12 @@ function SectionBlock({
     setDragOverState(v);
   };
 
-  const totalEst = tasks.reduce((a, t) => a + t.estimateHours, 0);
-  const totalWorked = tasks.reduce((a, t) => a + (worked.get(t.id) ?? 0), 0);
+  const allTasks = useStore((st) => st.tasks);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const rows = tasks.map((t) => ({ task: t, ...rollup(t, allTasks, worked) }));
+  // deliveries already include their steps, so each time entry is counted once
+  const totalEst = rows.reduce((a, r) => a + r.estimate, 0);
+  const totalWorked = rows.reduce((a, r) => a + r.worked, 0);
 
   const drop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -256,19 +304,44 @@ function SectionBlock({
 
       {open && (
         <>
-          {tasks.map((t) => (
-            <Row
-              key={t.id}
-              task={t}
-              worked={worked.get(t.id) ?? 0}
-              dropBefore={dragOver === t.id}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                setDragOver(t.id);
-              }}
-            />
-          ))}
+          {rows.map(({ task: t, steps, estimate, worked: w }) => {
+            const expanded = !collapsed.has(t.id);
+            return (
+              <div key={t.id}>
+                <Row
+                  task={t}
+                  estimate={estimate}
+                  worked={w}
+                  stepCount={steps.length}
+                  expanded={expanded}
+                  onToggle={() =>
+                    setCollapsed((c) => {
+                      const n = new Set(c);
+                      if (n.has(t.id)) n.delete(t.id);
+                      else n.add(t.id);
+                      return n;
+                    })
+                  }
+                  dropBefore={dragOver === t.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragOver(t.id);
+                  }}
+                />
+                {expanded &&
+                  steps.map((st) => (
+                    <Row
+                      key={st.id}
+                      task={st}
+                      step
+                      estimate={st.estimateHours}
+                      worked={worked.get(st.id) ?? 0}
+                    />
+                  ))}
+              </div>
+            );
+          })}
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -292,7 +365,7 @@ function SectionBlock({
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && adding.trim()) {
                         s.addTask({
-                          projectId: section.projectId,
+                          clientId: section.clientId,
                           sectionId: section.id,
                           name: adding.trim(),
                           assigneeId: me.id,
@@ -329,15 +402,21 @@ function SectionBlock({
   );
 }
 
-export function ListView({ projectId, filters }: { projectId: string; filters: Filters }) {
+export function ListView({ clientId, filters }: { clientId: string; filters: Filters }) {
   const sections = useStore((s) =>
-    s.sections.filter((x) => x.projectId === projectId).sort((a, b) => a.order - b.order),
+    s.sections.filter((x) => x.clientId === clientId).sort((a, b) => a.order - b.order),
   );
-  const tasks = useStore((s) => s.tasks.filter((t) => t.projectId === projectId));
+  const tasks = useStore((s) => s.tasks.filter((t) => t.clientId === clientId));
   const addSection = useStore((s) => s.addSection);
   const worked = useWorkedByTask();
-  const filtered = applyFilters(tasks, filters);
-  const isFiltered = filtered.length !== tasks.length;
+  // a delivery is listed when it, or any of its steps, matches the filters
+  const matched = new Set(applyFilters(tasks, filters).map((t) => t.id));
+  const filtered = tasks.filter(
+    (t) =>
+      !t.parentId &&
+      (matched.has(t.id) || tasks.some((c) => c.parentId === t.id && matched.has(c.id))),
+  );
+  const isFiltered = matched.size !== tasks.length;
 
   return (
     <div className="overflow-x-auto px-4 md:px-8 pb-16">
@@ -354,7 +433,7 @@ export function ListView({ projectId, filters }: { projectId: string; filters: F
             filtered={isFiltered}
           />
         ))}
-        <button onClick={() => addSection(projectId, "Nova seção")} className="btn-ghost mt-6">
+        <button onClick={() => addSection(clientId, "Nova seção")} className="btn-ghost mt-6">
           <Plus className="h-4 w-4" />
           Adicionar seção
         </button>

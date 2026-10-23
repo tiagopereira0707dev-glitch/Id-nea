@@ -83,7 +83,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { title: "Idônea Workspace" },
       {
         name: "description",
-        content: "Gestão de projetos, tarefas e horas da Idônea Comunicação.",
+        content: "Gestão de clientes, tarefas e horas da Idônea Comunicação.",
       },
       { name: "robots", content: "noindex" },
     ],

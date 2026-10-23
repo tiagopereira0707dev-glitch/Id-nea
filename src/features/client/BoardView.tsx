@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { CalendarDays, Plus, AlertTriangle } from "lucide-react";
+import { CalendarDays, CornerDownRight, Plus, AlertTriangle } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { cn, dayLabel, fmtHM } from "@/lib/utils";
 import { Segmented, UrgentTag } from "@/components/common";
 import { AssigneePicker, TaskMeta, WorkDate, useTaskDone } from "@/components/TaskBits";
 import { EstimateBar } from "@/components/EstimateBar";
-import { applyFilters, useWorkedByTask, type Filters } from "../ProjectPage";
+import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
 
 function Card({ task, worked }: { task: Task; worked: number }) {
   const openTask = useStore((s) => s.openTask);
@@ -36,6 +36,7 @@ function Card({ task, worked }: { task: Task; worked: number }) {
         </div>
         {task.urgent && <UrgentTag small />}
       </div>
+      {task.parentId && <StepOf task={task} />}
       {task.tema && (
         <p className="text-[12.5px] text-ink-2 leading-snug line-clamp-2">{task.tema}</p>
       )}
@@ -73,14 +74,14 @@ function Card({ task, worked }: { task: Task; worked: number }) {
   );
 }
 
-export function BoardView({ projectId, filters }: { projectId: string; filters: Filters }) {
+export function BoardView({ clientId, filters }: { clientId: string; filters: Filters }) {
   const s = useStore();
   const me = useMe();
   const worked = useWorkedByTask();
   const [groupBy, setGroupBy] = useState<"status" | "secao">("status");
   const [over, setOver] = useState<string | null>(null);
   const tasks = applyFilters(
-    s.tasks.filter((t) => t.projectId === projectId),
+    s.tasks.filter((t) => t.clientId === clientId),
     filters,
   ).sort((a, b) => a.order - b.order);
 
@@ -95,7 +96,7 @@ export function BoardView({ projectId, filters }: { projectId: string; filters: 
             tasks: tasks.filter((t) => t.statusId === st.id),
           }))
       : s.sections
-          .filter((x) => x.projectId === projectId)
+          .filter((x) => x.clientId === clientId)
           .sort((a, b) => a.order - b.order)
           .map((sec) => ({
             id: sec.id,
@@ -165,10 +166,10 @@ export function BoardView({ projectId, filters }: { projectId: string; filters: 
             <button
               onClick={() => {
                 const firstSection = s.sections
-                  .filter((x) => x.projectId === projectId)
+                  .filter((x) => x.clientId === clientId)
                   .sort((a, b) => a.order - b.order)[0]!;
                 const id = s.addTask({
-                  projectId,
+                  clientId,
                   name: "Nova tarefa",
                   assigneeId: me.id,
                   sectionId: groupBy === "secao" ? col.id : firstSection.id,
@@ -185,5 +186,16 @@ export function BoardView({ projectId, filters }: { projectId: string; filters: 
         ))}
       </div>
     </div>
+  );
+}
+
+function StepOf({ task }: { task: Task }) {
+  const parent = useStore((s) => s.tasks.find((t) => t.id === task.parentId));
+  if (!parent) return null;
+  return (
+    <p className="-mt-1.5 flex items-center gap-1 truncate text-[12px] text-ink-3">
+      <CornerDownRight className="h-3 w-3 shrink-0" />
+      Etapa de {parent.name}
+    </p>
   );
 }

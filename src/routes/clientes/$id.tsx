@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import ProjectPage from "@/features/ProjectPage";
+import ClientPage from "@/features/ClientPage";
 
-export const Route = createFileRoute("/projetos/$id")({
-  head: () => ({ meta: [{ title: "Projeto · Idônea Workspace" }] }),
-  component: ProjectRoute,
+export const Route = createFileRoute("/clientes/$id")({
+  head: () => ({ meta: [{ title: "Cliente · Idônea Workspace" }] }),
+  component: ClientRoute,
 });
 
-function ProjectRoute() {
+function ClientRoute() {
   const { id } = Route.useParams();
-  return <ProjectPage key={id} id={id} />;
+  return <ClientPage key={id} id={id} />;
 }

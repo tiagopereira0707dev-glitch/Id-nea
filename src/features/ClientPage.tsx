@@ -1,13 +1,24 @@
 import { useMemo, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
-import { CalendarDays, Columns3, Flame, List, Plus, SlidersHorizontal, X } from "lucide-react";
-import { useStore } from "@/store/useStore";
+import {
+  CalendarDays,
+  Columns3,
+  Flame,
+  List,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import { useMe, useStore } from "@/store/useStore";
+import { NewTaskModal } from "@/components/NewTaskModal";
+import { NewClientModal } from "@/components/NewClientModal";
 import type { Task } from "@/lib/types";
 import { cn, entryHours } from "@/lib/utils";
 import { Avatar, AvatarStack, Popover, Segmented } from "@/components/common";
-import { ListView } from "./project/ListView";
-import { BoardView } from "./project/BoardView";
-import { CalendarView } from "./project/CalendarView";
+import { ListView } from "./client/ListView";
+import { BoardView } from "./client/BoardView";
+import { CalendarView } from "./client/CalendarView";
 
 type View = "lista" | "quadro" | "calendario";
 
@@ -36,9 +47,11 @@ export function applyFilters(tasks: Task[], f: Filters) {
   );
 }
 
-export default function ProjectPage({ id }: { id: string }) {
-  const project = useStore((s) => s.projects.find((p) => p.id === id));
-  const client = useStore((s) => s.clients.find((c) => c.id === project?.clientId));
+export default function ClientPage({ id }: { id: string }) {
+  const me = useMe();
+  const client = useStore((s) => s.clients.find((c) => c.id === id));
+  const [newTask, setNewTask] = useState(false);
+  const [editing, setEditing] = useState(false);
   const users = useStore((s) => s.users);
   const statuses = useStore((s) => s.statuses);
   const allTasks = useStore((s) => s.tasks);
@@ -51,9 +64,9 @@ export default function ProjectPage({ id }: { id: string }) {
     urgentOnly: false,
   });
 
-  if (!project) return <Navigate to="/projetos" replace />;
-  const tasks = allTasks.filter((t) => t.projectId === project.id);
-  const members = users.filter((u) => project.memberIds.includes(u.id));
+  if (!client) return <Navigate to="/clientes" replace />;
+  const tasks = allTasks.filter((t) => t.clientId === client.id);
+  const members = users.filter((u) => client.memberIds.includes(u.id));
   const urgentCount = tasks.filter((t) => t.urgent).length;
   const activeFilters =
     (filters.assignee ? 1 : 0) + filters.statuses.length + (filters.urgentOnly ? 1 : 0);
@@ -68,23 +81,33 @@ export default function ProjectPage({ id }: { id: string }) {
 
   return (
     <div className="flex min-h-full flex-col">
-      {/* project header */}
+      {/* client header */}
       <div className="border-b border-line px-4 md:px-8 pt-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div
               className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white font-display font-bold text-[18px] shadow-pop"
-              style={{ background: project.color }}
+              style={{ background: client.color }}
             >
-              {project.name[0]}
+              {client.name[0]}
             </div>
             <div className="min-w-0">
-              <div className="text-[12px] text-ink-3">{client?.name}</div>
-              <h1 className="truncate text-[22px] font-semibold leading-tight">{project.name}</h1>
+              <div className="text-[12px] text-ink-3">Cliente</div>
+              <h1 className="truncate text-[22px] font-semibold leading-tight">{client.name}</h1>
             </div>
           </div>
           <div className="flex items-center gap-3">
             <AvatarStack users={members} size={30} />
+            {me.role === "admin" && (
+              <button
+                className="icon-btn"
+                onClick={() => setEditing(true)}
+                aria-label="Editar cliente"
+                title="Editar cliente"
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pb-3">
@@ -202,19 +225,7 @@ export default function ProjectPage({ id }: { id: string }) {
                 </div>
               )}
             </Popover>
-            <button
-              className="btn-primary"
-              onClick={() => {
-                const st = useStore.getState();
-                const first = st.sections
-                  .filter((x) => x.projectId === project.id)
-                  .sort((a, b) => a.order - b.order)[0];
-                if (first)
-                  st.openTask(
-                    st.addTask({ projectId: project.id, sectionId: first.id, name: "Nova tarefa" }),
-                  );
-              }}
-            >
+            <button className="btn-primary" onClick={() => setNewTask(true)}>
               <Plus className="h-4 w-4" />
               Adicionar tarefa
             </button>
@@ -223,10 +234,12 @@ export default function ProjectPage({ id }: { id: string }) {
       </div>
 
       <div className="flex-1 min-h-0">
-        {view === "lista" && <ListView projectId={project.id} filters={filters} />}
-        {view === "quadro" && <BoardView projectId={project.id} filters={filters} />}
+        {view === "lista" && <ListView clientId={client.id} filters={filters} />}
+        {view === "quadro" && <BoardView clientId={client.id} filters={filters} />}
         {view === "calendario" && <CalendarView tasks={applyFilters(tasks, filters)} />}
       </div>
+      <NewTaskModal open={newTask} onClose={() => setNewTask(false)} clientId={client.id} />
+      <NewClientModal open={editing} onClose={() => setEditing(false)} client={client} />
     </div>
   );
 }
