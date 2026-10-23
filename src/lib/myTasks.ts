@@ -3,8 +3,9 @@ import type { MyPlacement, MySection, Task } from "./types";
 export const DEFAULT_MY_SECTIONS = ["Recém atribuídas", "Hoje", "Próxima semana", "Mais tarde"];
 
 /**
- * Lays out someone's tasks in their personal sections. Tasks they never placed
- * land in the first section, after the placed ones, by work date.
+ * Lays out someone's tasks in their personal sections. Tasks they never placed land in
+ * the inbox section ("Recém atribuídas") — a fixed section, not "whichever comes first",
+ * so reordering sections never moves a task.
  */
 export function layoutMyTasks(
   tasks: Task[],
@@ -20,9 +21,11 @@ export function layoutMyTasks(
       .filter((p) => p.userId === userId && sectionIds.has(p.sectionId))
       .map((p) => [p.taskId, p]),
   );
-  const first = mine[0]!.id;
+  const inbox = (
+    mine.find((s) => s.inbox) ?? [...mine].sort((a, b) => a.id.localeCompare(b.id))[0]!
+  ).id;
   const bySection = new Map<string, Task[]>(mine.map((s) => [s.id, []]));
-  tasks.forEach((t) => bySection.get(place.get(t.id)?.sectionId ?? first)!.push(t));
+  tasks.forEach((t) => bySection.get(place.get(t.id)?.sectionId ?? inbox)!.push(t));
 
   const rank = (t: Task) => place.get(t.id)?.order ?? Number.MAX_SAFE_INTEGER;
   return mine.map((section) => ({

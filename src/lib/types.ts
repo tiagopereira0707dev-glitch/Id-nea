@@ -1,5 +1,8 @@
-// Domain model. Mirrors the Supabase tables planned for the backend
-// (users, clients, projects, sections, tasks, statuses, tags, time_entries, comments, activity).
+// Domain model. Mirrors the Supabase tables
+// (profiles, clients, sections, tasks, statuses, tags, time_entries, comments, activity, ...).
+//
+// Work is organised as Cliente → tarefa → subtarefas (optional). Each client has its own
+// list with editable sections; a subtask is a full task with `parentId` set.
 
 export type Role = "admin" | "membro";
 
@@ -14,12 +17,6 @@ export interface User {
 export interface Client {
   id: string;
   name: string;
-}
-
-export interface Project {
-  id: string;
-  name: string;
-  clientId: string;
   color: string;
   memberIds: string[];
   archived?: boolean;
@@ -27,7 +24,7 @@ export interface Project {
 
 export interface Section {
   id: string;
-  projectId: string;
+  clientId: string;
   name: string;
   order: number;
 }
@@ -46,25 +43,21 @@ export interface Tag {
   color: string;
 }
 
-export interface Subtask {
-  id: string;
-  title: string;
-  done: boolean;
-}
-
 export interface Attachment {
   id: string;
   name: string;
   size: number;
-  url: string; // Supabase Storage URL in production; data URL in the demo
+  url: string; // Storage path in production; data URL in the demo
   uploadedBy: string;
   createdAt: string;
 }
 
 export interface Task {
   id: string;
-  projectId: string;
+  clientId: string;
   sectionId: string;
+  /** set when this is a subtask (an "etapa" of a larger delivery) */
+  parentId: string | null;
   name: string;
   tema: string;
   assigneeId: string | null;
@@ -74,12 +67,28 @@ export interface Task {
   estimateHours: number;
   urgent: boolean;
   description: string;
-  subtasks: Subtask[];
   dependsOn: string[];
   tagIds: string[];
   attachments?: Attachment[];
   order: number;
   createdAt: string;
+}
+
+export interface TemplateStep {
+  id: string;
+  name: string;
+  description: string;
+  estimateHours: number;
+}
+
+/** Reusable delivery (post, site, e-mail...) with its default steps. Applying copies it. */
+export interface TaskTemplate {
+  id: string;
+  name: string;
+  description: string;
+  estimateHours: number;
+  steps: TemplateStep[];
+  order: number;
 }
 
 export interface TimeEntryEdit {
@@ -94,7 +103,7 @@ export interface TimeEntry {
   id: string;
   userId: string;
   description: string;
-  projectId: string | null;
+  clientId: string | null;
   taskId: string | null;
   tagIds: string[];
   start: string; // ISO
@@ -139,6 +148,8 @@ export interface MySection {
   userId: string;
   name: string;
   order: number;
+  /** where newly assigned tasks land ("Recém atribuídas"); independent of the order */
+  inbox: boolean;
 }
 
 /** Where a task sits in someone's "Minhas tarefas" list. */
@@ -160,7 +171,6 @@ export interface DateFilter {
 
 export interface ViewFilters {
   assigneeIds: string[];
-  projectIds: string[];
   clientIds: string[];
   statusIds: string[];
   tagIds: string[];
@@ -170,8 +180,8 @@ export interface ViewFilters {
   includeDone: boolean;
 }
 
-export type ViewGroup = "none" | "project" | "client" | "assignee" | "status";
-export type ViewSort = "workDate" | "dueDate" | "project" | "name" | "status";
+export type ViewGroup = "none" | "client" | "assignee" | "status";
+export type ViewSort = "workDate" | "dueDate" | "client" | "name" | "status";
 
 /** Saved task query (Asana-style "filtered view"), reachable from the sidebar. */
 export interface SavedView {

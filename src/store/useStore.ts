@@ -15,11 +15,11 @@ import type {
   MySection,
   SavedView,
   Notification,
-  Project,
   Section,
   Status,
   Tag,
   Task,
+  TaskTemplate,
   TimeEntry,
   User,
 } from "@/lib/types";
@@ -29,7 +29,7 @@ import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, uid } from "@/lib/utils";
 import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
 
-type NewEntry = Pick<TimeEntry, "description" | "projectId" | "taskId" | "tagIds">;
+type NewEntry = Pick<TimeEntry, "description" | "clientId" | "taskId" | "tagIds">;
 
 interface State {
   currentUserId: string;
@@ -38,7 +38,6 @@ interface State {
   users: User[];
   invites: Invite[];
   clients: Client[];
-  projects: Project[];
   sections: Section[];
   statuses: Status[];
   tags: Tag[];
@@ -50,6 +49,7 @@ interface State {
   mySections: MySection[];
   myPlacements: MyPlacement[];
   savedViews: SavedView[];
+  templates: TaskTemplate[];
   openTaskId: string | null;
 
   // session / sync
@@ -62,17 +62,25 @@ interface State {
   setCurrentUser: (id: string) => void;
   openTask: (id: string | null) => void;
 
-  // projects & sections
-  addProject: (p: Omit<Project, "id">) => string;
-  updateProject: (id: string, patch: Partial<Project>) => void;
-  addClient: (name: string) => string;
-  addSection: (projectId: string, name: string) => void;
+  // clients & sections
+  addClient: (c: Omit<Client, "id">) => string;
+  updateClient: (id: string, patch: Partial<Client>) => void;
+  addSection: (clientId: string, name: string) => void;
   renameSection: (id: string, name: string) => void;
   deleteSection: (id: string) => void;
   moveSection: (id: string, dir: -1 | 1) => void;
 
   // tasks
-  addTask: (t: Partial<Task> & Pick<Task, "projectId" | "sectionId" | "name">) => string;
+  addTask: (t: Partial<Task> & Pick<Task, "clientId" | "sectionId" | "name">) => string;
+  /** creates the task and, when a template is given, one subtask per step (a copy) */
+  createTask: (args: {
+    clientId: string;
+    sectionId: string;
+    name: string;
+    templateId: string | null;
+    assigneeId: string | null;
+  }) => string;
+  addSubtask: (parentId: string, name: string) => string;
   updateTask: (id: string, patch: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   moveTask: (id: string, sectionId: string, beforeId: string | null) => void;
@@ -105,6 +113,10 @@ interface State {
   moveMySection: (id: string, dir: -1 | 1) => void;
   moveMyTask: (taskId: string, sectionId: string, beforeId: string | null) => void;
 
+  // templates (admins)
+  upsertTemplate: (t: Omit<TaskTemplate, "id" | "order"> & { id?: string }) => string;
+  deleteTemplate: (id: string) => void;
+
   // saved views
   saveView: (v: Omit<SavedView, "id" | "ownerId" | "order"> & { id?: string }) => string;
   deleteView: (id: string) => void;
@@ -120,7 +132,6 @@ const demoData = () => ({
   users: seed.seedUsers,
   invites: [] as Invite[],
   clients: seed.seedClients,
-  projects: seed.seedProjects,
   sections: seed.seedSections,
   statuses: seed.seedStatuses,
   tags: seed.seedTags,
@@ -132,13 +143,13 @@ const demoData = () => ({
   mySections: seed.seedMySections,
   myPlacements: seed.seedMyPlacements,
   savedViews: seed.seedSavedViews,
+  templates: seed.seedTemplates,
 });
 
 const emptyData = () => ({
   users: [] as User[],
   invites: [] as Invite[],
   clients: [] as Client[],
-  projects: [] as Project[],
   sections: [] as Section[],
   statuses: [] as Status[],
   tags: [] as Tag[],
@@ -150,6 +161,7 @@ const emptyData = () => ({
   mySections: [] as MySection[],
   myPlacements: [] as MyPlacement[],
   savedViews: [] as SavedView[],
+  templates: [] as TaskTemplate[],
 });
 
 /** Error handler for failed writes; installed by the sync layer (toast + reload). */
@@ -228,30 +240,23 @@ export const useStore = create<State>()(
         setCurrentUser: (currentUserId) => set({ currentUserId }),
         openTask: (openTaskId) => set({ openTaskId }),
 
-        addProject: (p) => {
-          const id = uid();
-          const project = { ...p, id };
-          const section: Section = { id: uid(), projectId: id, name: "Tarefas", order: 0 };
-          set((s) => ({ projects: [...s.projects, project], sections: [...s.sections, section] }));
-          push(() => remote.addProject(project, section));
-          return id;
-        },
-        updateProject: (id, patch) => {
-          set((s) => ({ projects: s.projects.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
-          push(() => remote.updateProject(id, patch));
-        },
-        addClient: (name) => {
-          const client = { id: uid(), name };
-          set((s) => ({ clients: [...s.clients, client] }));
-          push(() => remote.addClient(client));
+        addClient: (c) => {
+          const client: Client = { ...c, id: uid() };
+          const section: Section = { id: uid(), clientId: client.id, name: "Tarefas", order: 0 };
+          set((s) => ({ clients: [...s.clients, client], sections: [...s.sections, section] }));
+          push(() => remote.addClient(client, section));
           return client.id;
         },
-        addSection: (projectId, name) => {
+        updateClient: (id, patch) => {
+          set((s) => ({ clients: s.clients.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+          push(() => remote.updateClient(id, patch));
+        },
+        addSection: (clientId, name) => {
           const section: Section = {
             id: uid(),
-            projectId,
+            clientId,
             name,
-            order: get().sections.filter((x) => x.projectId === projectId).length,
+            order: get().sections.filter((x) => x.clientId === clientId).length,
           };
           set((s) => ({ sections: [...s.sections, section] }));
           push(() => remote.addSection(section));
@@ -265,10 +270,10 @@ export const useStore = create<State>()(
           const sec = s.sections.find((x) => x.id === id);
           if (!sec) return;
           const siblings = s.sections
-            .filter((x) => x.projectId === sec.projectId && x.id !== id)
+            .filter((x) => x.clientId === sec.clientId && x.id !== id)
             .sort((a, b) => a.order - b.order);
           const target = siblings[0];
-          if (!target) return; // a project always keeps one section
+          if (!target) return; // a client always keeps one section
           set({
             sections: s.sections.filter((x) => x.id !== id),
             tasks: s.tasks.map((t) => (t.sectionId === id ? { ...t, sectionId: target.id } : t)),
@@ -280,7 +285,7 @@ export const useStore = create<State>()(
           const sec = s.sections.find((x) => x.id === id);
           if (!sec) return;
           const list = s.sections
-            .filter((x) => x.projectId === sec.projectId)
+            .filter((x) => x.clientId === sec.clientId)
             .sort((a, b) => a.order - b.order);
           const i = list.findIndex((x) => x.id === id);
           const j = i + dir;
@@ -296,6 +301,7 @@ export const useStore = create<State>()(
           const statuses = [...get().statuses].sort((a, b) => a.order - b.order);
           const task: Task = {
             id: uid(),
+            parentId: null,
             tema: "",
             assigneeId: null,
             workDate: null,
@@ -304,7 +310,6 @@ export const useStore = create<State>()(
             estimateHours: 0,
             urgent: false,
             description: "",
-            subtasks: [],
             dependsOn: [],
             tagIds: [],
             attachments: [],
@@ -318,6 +323,42 @@ export const useStore = create<State>()(
             notify(task.assigneeId, `Você foi atribuído a ${task.name}`, task.id);
           push(() => remote.addTask(task));
           return task.id;
+        },
+        createTask: ({ clientId, sectionId, name, templateId, assigneeId }) => {
+          const tpl = templateId ? get().templates.find((x) => x.id === templateId) : undefined;
+          const id = get().addTask({
+            clientId,
+            sectionId,
+            name,
+            assigneeId,
+            description: tpl?.description ?? "",
+            estimateHours: tpl?.estimateHours ?? 0,
+          });
+          // steps are copied: editing the template later never changes this task
+          tpl?.steps.forEach((step, order) =>
+            get().addTask({
+              clientId,
+              sectionId,
+              parentId: id,
+              name: step.name,
+              description: step.description,
+              estimateHours: step.estimateHours,
+              order,
+            }),
+          );
+          return id;
+        },
+        addSubtask: (parentId, name) => {
+          const parent = get().tasks.find((t) => t.id === parentId);
+          if (!parent) return "";
+          const siblings = get().tasks.filter((t) => t.parentId === parentId);
+          return get().addTask({
+            clientId: parent.clientId,
+            sectionId: parent.sectionId,
+            parentId,
+            name,
+            order: siblings.length,
+          });
         },
         updateTask: (id, patch) => {
           const before = get().tasks.find((t) => t.id === id);
@@ -341,8 +382,9 @@ export const useStore = create<State>()(
           push(() => remote.updateTask(id, patch));
         },
         deleteTask: (id) => {
+          // deleting a delivery deletes its steps (the database cascades the same way)
           set((s) => ({
-            tasks: s.tasks.filter((t) => t.id !== id),
+            tasks: s.tasks.filter((t) => t.id !== id && t.parentId !== id),
             openTaskId: s.openTaskId === id ? null : s.openTaskId,
           }));
           push(() => remote.deleteTask(id));
@@ -351,12 +393,18 @@ export const useStore = create<State>()(
           const s = get();
           const task = s.tasks.find((t) => t.id === id);
           if (!task) return;
+          // only deliveries are ordered in a section; their steps travel with them
           const col = s.tasks
-            .filter((t) => t.sectionId === sectionId && t.id !== id)
+            .filter((t) => t.sectionId === sectionId && !t.parentId && t.id !== id)
             .sort((a, b) => a.order - b.order);
           const idx = beforeId ? col.findIndex((t) => t.id === beforeId) : col.length;
           col.splice(idx < 0 ? col.length : idx, 0, { ...task, sectionId });
-          const moved = col.map((t, k) => ({ id: t.id, sectionId, order: k }));
+          const moved = [
+            ...col.map((t, k) => ({ id: t.id, sectionId, order: k })),
+            ...s.tasks
+              .filter((t) => t.parentId === id)
+              .map((t) => ({ id: t.id, sectionId, order: t.order })),
+          ];
           const byId = new Map(moved.map((t) => [t.id, t]));
           set({ tasks: s.tasks.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id)! } : t)) });
           push(() => remote.reorderTasks(moved));
@@ -592,6 +640,7 @@ export const useStore = create<State>()(
             userId,
             name,
             order,
+            inbox: order === 0,
           }));
           set((s) => ({ mySections: [...s.mySections, ...created] }));
           created.forEach((m) => push(() => remote.upsertMySection(m)));
@@ -603,6 +652,7 @@ export const useStore = create<State>()(
             userId,
             name,
             order: get().mySections.filter((m) => m.userId === userId).length,
+            inbox: false,
           };
           set((s) => ({ mySections: [...s.mySections, section] }));
           push(() => remote.upsertMySection(section));
@@ -616,8 +666,11 @@ export const useStore = create<State>()(
         },
         deleteMySection: (id) => {
           const userId = get().currentUserId;
+          const section = get().mySections.find((m) => m.id === id);
+          // the inbox receives new assignments, so it can be renamed or moved but not deleted
+          if (!section || section.inbox) return;
           if (get().mySections.filter((m) => m.userId === userId).length <= 1) return;
-          // its tasks fall back to the first section (unplaced tasks live there)
+          // its tasks go back to the inbox (tasks without a placement live there)
           set((s) => ({
             mySections: s.mySections.filter((m) => m.id !== id),
             myPlacements: s.myPlacements.filter((p) => p.sectionId !== id),
@@ -665,6 +718,24 @@ export const useStore = create<State>()(
           push(() => remote.placeMyTasks(placed));
         },
 
+        upsertTemplate: (tpl) => {
+          const existing = tpl.id ? get().templates.find((x) => x.id === tpl.id) : undefined;
+          const template: TaskTemplate = existing
+            ? { ...existing, ...tpl, id: existing.id }
+            : { ...tpl, id: uid(), order: get().templates.length };
+          set((s) => ({
+            templates: existing
+              ? s.templates.map((x) => (x.id === template.id ? template : x))
+              : [...s.templates, template],
+          }));
+          push(() => remote.upsertTemplate(template));
+          return template.id;
+        },
+        deleteTemplate: (id) => {
+          set((s) => ({ templates: s.templates.filter((x) => x.id !== id) }));
+          push(() => remote.deleteTemplate(id));
+        },
+
         saveView: (v) => {
           const existing = v.id ? get().savedViews.find((x) => x.id === v.id) : undefined;
           const view: SavedView = existing
@@ -705,12 +776,12 @@ export const useStore = create<State>()(
     {
       // cloud data never touches localStorage — only the theme preference does
       name: isCloud ? "idonea-workspace-cloud" : "idonea-workspace",
-      version: 2,
-      // v2: tasks gained tags
+      version: 3,
+      // v3: Cliente → tarefa → subtarefas replaced projects. Older demo data is replaced by
+      // the new sample data (only the theme is kept).
       migrate: (persisted, version) => {
         const state = persisted as Partial<State>;
-        if (version < 2 && state.tasks)
-          state.tasks = state.tasks.map((t) => ({ ...t, tagIds: t.tagIds ?? [] }));
+        if (version < 3) return { theme: state.theme ?? "dark" } as State;
         return state as State;
       },
       partialize: (s) => {

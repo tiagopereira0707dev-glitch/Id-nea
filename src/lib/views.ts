@@ -1,14 +1,5 @@
 import { addDays, endOfWeek, format, startOfWeek } from "date-fns";
-import type {
-  Client,
-  DateFilter,
-  Project,
-  SavedView,
-  Status,
-  Task,
-  User,
-  ViewFilters,
-} from "./types";
+import type { Client, DateFilter, SavedView, Status, Task, User, ViewFilters } from "./types";
 
 export const DATE_MODES: { value: DateFilter["mode"]; label: string }[] = [
   { value: "any", label: "Qualquer data" },
@@ -22,7 +13,6 @@ export const DATE_MODES: { value: DateFilter["mode"]; label: string }[] = [
 
 export const GROUP_LABELS: Record<SavedView["groupBy"], string> = {
   none: "Sem agrupamento",
-  project: "Projeto",
   client: "Cliente",
   assignee: "Responsável",
   status: "Status",
@@ -31,7 +21,7 @@ export const GROUP_LABELS: Record<SavedView["groupBy"], string> = {
 export const SORT_LABELS: Record<SavedView["sortBy"], string> = {
   workDate: "Data de trabalho",
   dueDate: "Prazo máx.",
-  project: "Projeto",
+  client: "Cliente",
   name: "Nome",
   status: "Status",
 };
@@ -65,7 +55,6 @@ export function matchDate(value: string | null, f: DateFilter, today = new Date(
 export function countActiveFilters(f: ViewFilters) {
   return (
     (f.assigneeIds.length ? 1 : 0) +
-    (f.projectIds.length ? 1 : 0) +
     (f.clientIds.length ? 1 : 0) +
     (f.statusIds.length ? 1 : 0) +
     (f.tagIds.length ? 1 : 0) +
@@ -76,21 +65,19 @@ export function countActiveFilters(f: ViewFilters) {
 }
 
 interface Ctx {
-  projects: Project[];
   clients: Client[];
   users: User[];
   statuses: Status[];
 }
 
+/** Steps (subtasks) are tasks too: they match on their own assignee, dates and status. */
 export function filterTasks(tasks: Task[], f: ViewFilters, ctx: Ctx) {
   const doneIds = new Set(ctx.statuses.filter((s) => s.done).map((s) => s.id));
-  const clientOf = new Map(ctx.projects.map((p) => [p.id, p.clientId]));
   return tasks.filter(
     (t) =>
       (f.includeDone || !doneIds.has(t.statusId)) &&
       (!f.assigneeIds.length || (t.assigneeId !== null && f.assigneeIds.includes(t.assigneeId))) &&
-      (!f.projectIds.length || f.projectIds.includes(t.projectId)) &&
-      (!f.clientIds.length || f.clientIds.includes(clientOf.get(t.projectId) ?? "")) &&
+      (!f.clientIds.length || f.clientIds.includes(t.clientId)) &&
       (!f.statusIds.length || f.statusIds.includes(t.statusId)) &&
       (!f.tagIds.length || (t.tagIds ?? []).some((id) => f.tagIds.includes(id))) &&
       (!f.urgentOnly || t.urgent) &&
@@ -100,7 +87,7 @@ export function filterTasks(tasks: Task[], f: ViewFilters, ctx: Ctx) {
 }
 
 export function sortTasks(tasks: Task[], by: SavedView["sortBy"], ctx: Ctx) {
-  const project = new Map(ctx.projects.map((p) => [p.id, p.name]));
+  const client = new Map(ctx.clients.map((c) => [c.id, c.name]));
   const status = new Map(ctx.statuses.map((s) => [s.id, s.order]));
   const dateKey = (d: string | null) => d ?? "9999-12-31"; // tasks without date go last
   return [...tasks].sort((a, b) => {
@@ -111,9 +98,9 @@ export function sortTasks(tasks: Task[], by: SavedView["sortBy"], ctx: Ctx) {
         );
       case "dueDate":
         return dateKey(a.dueDate).localeCompare(dateKey(b.dueDate)) || a.name.localeCompare(b.name);
-      case "project":
+      case "client":
         return (
-          (project.get(a.projectId) ?? "").localeCompare(project.get(b.projectId) ?? "") ||
+          (client.get(a.clientId) ?? "").localeCompare(client.get(b.clientId) ?? "") ||
           dateKey(a.workDate).localeCompare(dateKey(b.workDate))
         );
       case "status":
@@ -128,16 +115,13 @@ export function sortTasks(tasks: Task[], by: SavedView["sortBy"], ctx: Ctx) {
 export function groupTasks(tasks: Task[], by: SavedView["groupBy"], ctx: Ctx) {
   if (by === "none")
     return [{ id: "all", name: "Tarefas", tasks, color: undefined as string | undefined }];
-  const projects = new Map(ctx.projects.map((p) => [p.id, p]));
   const clients = new Map(ctx.clients.map((c) => [c.id, c]));
   const users = new Map(ctx.users.map((u) => [u.id, u]));
   const statuses = new Map(ctx.statuses.map((s) => [s.id, s]));
   const keyOf = (t: Task) => {
     switch (by) {
-      case "project":
-        return t.projectId;
       case "client":
-        return projects.get(t.projectId)?.clientId ?? "none";
+        return t.clientId;
       case "assignee":
         return t.assigneeId ?? "none";
       case "status":
@@ -146,12 +130,10 @@ export function groupTasks(tasks: Task[], by: SavedView["groupBy"], ctx: Ctx) {
   };
   const info = (k: string): { name: string; color?: string | undefined; rank: string } => {
     switch (by) {
-      case "project": {
-        const p = projects.get(k);
-        return { name: p?.name ?? "Sem projeto", color: p?.color, rank: p?.name ?? "~" };
+      case "client": {
+        const c = clients.get(k);
+        return { name: c?.name ?? "Sem cliente", color: c?.color, rank: c?.name ?? "~" };
       }
-      case "client":
-        return { name: clients.get(k)?.name ?? "Sem cliente", rank: clients.get(k)?.name ?? "~" };
       case "assignee":
         return { name: users.get(k)?.name ?? "Sem responsável", rank: users.get(k)?.name ?? "~" };
       case "status": {

@@ -9,17 +9,18 @@ import type {
   Invite,
   MyPlacement,
   MySection,
-  SavedView,
   Notification,
-  Project,
+  SavedView,
   Section,
   Status,
   Tag,
   Task,
+  TaskTemplate,
   TimeEntry,
   TimeEntryEdit,
   User,
 } from "./types";
+import { emptyFilters } from "./seed";
 
 interface ProfileRow {
   id: string;
@@ -29,20 +30,19 @@ interface ProfileRow {
   color: string;
   active: boolean;
 }
-interface ProjectRow {
+interface ClientRow {
   id: string;
   name: string;
-  client_id: string;
   color: string;
   archived: boolean;
 }
 interface MemberRow {
-  project_id: string;
+  client_id: string;
   user_id: string;
 }
 interface SectionRow {
   id: string;
-  project_id: string;
+  client_id: string;
   name: string;
   position: number;
 }
@@ -55,8 +55,9 @@ interface StatusRow {
 }
 interface TaskRow {
   id: string;
-  project_id: string;
+  client_id: string;
   section_id: string;
+  parent_id: string | null;
   name: string;
   tema: string;
   assignee_id: string | null;
@@ -66,33 +67,10 @@ interface TaskRow {
   estimate_hours: number | string;
   urgent: boolean;
   description: string;
-  subtasks: Task["subtasks"];
   depends_on: string[];
   tag_ids: string[] | null;
   position: number;
   created_at: string;
-}
-interface MySectionRow {
-  id: string;
-  user_id: string;
-  name: string;
-  position: number;
-}
-interface PlacementRow {
-  user_id: string;
-  task_id: string;
-  section_id: string;
-  position: number;
-}
-interface ViewRow {
-  id: string;
-  owner_id: string;
-  name: string;
-  shared: boolean;
-  position: number;
-  filters: SavedView["filters"];
-  group_by: SavedView["groupBy"];
-  sort_by: SavedView["sortBy"];
 }
 interface AttachmentRow {
   id: string;
@@ -107,7 +85,7 @@ interface EntryRow {
   id: string;
   user_id: string;
   description: string;
-  project_id: string | null;
+  client_id: string | null;
   task_id: string | null;
   tag_ids: string[];
   started_at: string;
@@ -149,6 +127,37 @@ interface InviteRow {
   role: User["role"];
   created_at: string;
 }
+interface MySectionRow {
+  id: string;
+  user_id: string;
+  name: string;
+  position: number;
+  is_inbox: boolean;
+}
+interface PlacementRow {
+  user_id: string;
+  task_id: string;
+  section_id: string;
+  position: number;
+}
+interface ViewRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  shared: boolean;
+  position: number;
+  filters: Partial<SavedView["filters"]>;
+  group_by: SavedView["groupBy"];
+  sort_by: SavedView["sortBy"];
+}
+interface TemplateRow {
+  id: string;
+  name: string;
+  description: string;
+  estimate_hours: number | string;
+  steps: TaskTemplate["steps"];
+  position: number;
+}
 
 function db() {
   if (!supabase) throw new Error("Supabase não configurado");
@@ -174,7 +183,6 @@ async function selectAll<T>(table: string, order: string): Promise<T[]> {
 export interface Snapshot {
   users: User[];
   clients: Client[];
-  projects: Project[];
   sections: Section[];
   statuses: Status[];
   tags: Tag[];
@@ -187,35 +195,23 @@ export interface Snapshot {
   mySections: MySection[];
   myPlacements: MyPlacement[];
   savedViews: SavedView[];
+  templates: TaskTemplate[];
   logo: string | null;
 }
 
 export type TableName = keyof Omit<Snapshot, "logo"> | "settings";
 
-const toUser = (r: ProfileRow): User => ({
-  id: r.id,
-  name: r.name,
-  email: r.email,
-  role: r.role,
-  color: r.color,
-});
-const toStatus = (r: StatusRow): Status => ({
-  id: r.id,
-  name: r.name,
-  color: r.color,
-  order: r.position,
-  done: r.is_done,
-});
-const toSection = (r: SectionRow): Section => ({
-  id: r.id,
-  projectId: r.project_id,
-  name: r.name,
-  order: r.position,
-});
+const groupBy = <T, K extends string>(rows: T[], key: (r: T) => K) => {
+  const m = new Map<K, T[]>();
+  rows.forEach((r) => m.set(key(r), [...(m.get(key(r)) ?? []), r]));
+  return m;
+};
+
 const toTask = (r: TaskRow, files: Attachment[]): Task => ({
   id: r.id,
-  projectId: r.project_id,
+  clientId: r.client_id,
   sectionId: r.section_id,
+  parentId: r.parent_id,
   name: r.name,
   tema: r.tema,
   assigneeId: r.assignee_id,
@@ -225,68 +221,49 @@ const toTask = (r: TaskRow, files: Attachment[]): Task => ({
   estimateHours: Number(r.estimate_hours),
   urgent: r.urgent,
   description: r.description,
-  subtasks: r.subtasks ?? [],
   dependsOn: r.depends_on ?? [],
   tagIds: r.tag_ids ?? [],
   attachments: files,
   order: r.position,
   createdAt: r.created_at,
 });
-const toEntry = (r: EntryRow, edits: TimeEntryEdit[]): TimeEntry => ({
-  id: r.id,
-  userId: r.user_id,
-  description: r.description,
-  projectId: r.project_id,
-  taskId: r.task_id,
-  tagIds: r.tag_ids ?? [],
-  start: r.started_at,
-  end: r.ended_at,
-  edits,
-});
-const toAttachment = (r: AttachmentRow): Attachment => ({
-  id: r.id,
-  name: r.name,
-  size: r.size,
-  url: r.path,
-  uploadedBy: r.uploaded_by,
-  createdAt: r.created_at,
-});
-
-const groupBy = <T, K extends string>(rows: T[], key: (r: T) => K) => {
-  const m = new Map<K, T[]>();
-  rows.forEach((r) => m.set(key(r), [...(m.get(key(r)) ?? []), r]));
-  return m;
-};
 
 export const loaders = {
   async users() {
     return (await selectAll<ProfileRow>("profiles", "created_at"))
       .filter((r) => r.active)
-      .map(toUser);
+      .map((r): User => ({ id: r.id, name: r.name, email: r.email, role: r.role, color: r.color }));
   },
   async clients() {
-    return (await selectAll<Client>("clients", "name")).map((r) => ({ id: r.id, name: r.name }));
-  },
-  async projects() {
     const [rows, members] = await Promise.all([
-      selectAll<ProjectRow>("projects", "created_at"),
-      selectAll<MemberRow>("project_members", "project_id"),
+      selectAll<ClientRow>("clients", "name"),
+      selectAll<MemberRow>("client_members", "client_id"),
     ]);
-    const byProject = groupBy(members, (m) => m.project_id);
-    return rows.map((r): Project => ({
+    const byClient = groupBy(members, (m) => m.client_id);
+    return rows.map((r): Client => ({
       id: r.id,
       name: r.name,
-      clientId: r.client_id,
       color: r.color,
       archived: r.archived,
-      memberIds: (byProject.get(r.id) ?? []).map((m) => m.user_id),
+      memberIds: (byClient.get(r.id) ?? []).map((m) => m.user_id),
     }));
   },
   async sections() {
-    return (await selectAll<SectionRow>("sections", "position")).map(toSection);
+    return (await selectAll<SectionRow>("sections", "position")).map((r): Section => ({
+      id: r.id,
+      clientId: r.client_id,
+      name: r.name,
+      order: r.position,
+    }));
   },
   async statuses() {
-    return (await selectAll<StatusRow>("statuses", "position")).map(toStatus);
+    return (await selectAll<StatusRow>("statuses", "position")).map((r): Status => ({
+      id: r.id,
+      name: r.name,
+      color: r.color,
+      order: r.position,
+      done: r.is_done,
+    }));
   },
   async tags() {
     return (await selectAll<Tag>("tags", "name")).map((r) => ({
@@ -301,7 +278,19 @@ export const loaders = {
       selectAll<AttachmentRow>("attachments", "created_at"),
     ]);
     const byTask = groupBy(files, (f) => f.task_id);
-    return rows.map((r) => toTask(r, (byTask.get(r.id) ?? []).map(toAttachment)));
+    return rows.map((r) =>
+      toTask(
+        r,
+        (byTask.get(r.id) ?? []).map((f) => ({
+          id: f.id,
+          name: f.name,
+          size: f.size,
+          url: f.path,
+          uploadedBy: f.uploaded_by,
+          createdAt: f.created_at,
+        })),
+      ),
+    );
   },
   async entries() {
     const [rows, edits] = await Promise.all([
@@ -309,18 +298,23 @@ export const loaders = {
       selectAll<EditRow>("time_entry_edits", "edited_at"),
     ]);
     const byEntry = groupBy(edits, (e) => e.entry_id);
-    return rows.map((r) =>
-      toEntry(
-        r,
-        (byEntry.get(r.id) ?? []).map((e) => ({
-          at: e.edited_at,
-          byId: e.edited_by ?? "",
-          field: e.field,
-          before: e.before ?? "",
-          after: e.after ?? "",
-        })),
-      ),
-    );
+    return rows.map((r): TimeEntry => ({
+      id: r.id,
+      userId: r.user_id,
+      description: r.description,
+      clientId: r.client_id,
+      taskId: r.task_id,
+      tagIds: r.tag_ids ?? [],
+      start: r.started_at,
+      end: r.ended_at,
+      edits: (byEntry.get(r.id) ?? []).map((e): TimeEntryEdit => ({
+        at: e.edited_at,
+        byId: e.edited_by ?? "",
+        field: e.field,
+        before: e.before ?? "",
+        after: e.after ?? "",
+      })),
+    }));
   },
   async comments() {
     return (await selectAll<CommentRow>("comments", "created_at")).map((r): Comment => ({
@@ -369,6 +363,7 @@ export const loaders = {
       userId: r.user_id,
       name: r.name,
       order: r.position,
+      inbox: r.is_inbox,
     }));
   },
   async myPlacements() {
@@ -386,9 +381,19 @@ export const loaders = {
       name: r.name,
       shared: r.shared,
       order: r.position,
-      filters: r.filters,
+      filters: { ...emptyFilters(), ...r.filters },
       groupBy: r.group_by,
       sortBy: r.sort_by,
+    }));
+  },
+  async templates() {
+    return (await selectAll<TemplateRow>("task_templates", "position")).map((r): TaskTemplate => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      estimateHours: Number(r.estimate_hours),
+      steps: r.steps ?? [],
+      order: r.position,
     }));
   },
   async settings() {
@@ -401,7 +406,6 @@ export async function loadSnapshot(): Promise<Snapshot> {
   const [
     users,
     clients,
-    projects,
     sections,
     statuses,
     tags,
@@ -414,11 +418,11 @@ export async function loadSnapshot(): Promise<Snapshot> {
     mySections,
     myPlacements,
     savedViews,
+    templates,
     logo,
   ] = await Promise.all([
     loaders.users(),
     loaders.clients(),
-    loaders.projects(),
     loaders.sections(),
     loaders.statuses(),
     loaders.tags(),
@@ -431,12 +435,12 @@ export async function loadSnapshot(): Promise<Snapshot> {
     loaders.mySections(),
     loaders.myPlacements(),
     loaders.savedViews(),
+    loaders.templates(),
     loaders.settings(),
   ]);
   return {
     users,
     clients,
-    projects,
     sections,
     statuses,
     tags,
@@ -449,6 +453,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
     mySections,
     myPlacements,
     savedViews,
+    templates,
     logo,
   };
 }
@@ -457,8 +462,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
 export const TABLE_TO_SLICE: Record<string, TableName> = {
   profiles: "users",
   clients: "clients",
-  projects: "projects",
-  project_members: "projects",
+  client_members: "clients",
   sections: "sections",
   statuses: "statuses",
   tags: "tags",
@@ -472,6 +476,7 @@ export const TABLE_TO_SLICE: Record<string, TableName> = {
   my_sections: "mySections",
   my_task_places: "myPlacements",
   saved_views: "savedViews",
+  task_templates: "templates",
 };
 
 // ---------------------------------------------------------------------------
@@ -487,8 +492,9 @@ async function run<T extends { error: unknown }>(p: PromiseLike<T>) {
 const taskRow = (t: Partial<Task>) => {
   const r: Record<string, unknown> = {};
   if (t.id !== undefined) r["id"] = t.id;
-  if (t.projectId !== undefined) r["project_id"] = t.projectId;
+  if (t.clientId !== undefined) r["client_id"] = t.clientId;
   if (t.sectionId !== undefined) r["section_id"] = t.sectionId;
+  if (t.parentId !== undefined) r["parent_id"] = t.parentId;
   if (t.name !== undefined) r["name"] = t.name;
   if (t.tema !== undefined) r["tema"] = t.tema;
   if (t.assigneeId !== undefined) r["assignee_id"] = t.assigneeId;
@@ -498,7 +504,6 @@ const taskRow = (t: Partial<Task>) => {
   if (t.estimateHours !== undefined) r["estimate_hours"] = t.estimateHours;
   if (t.urgent !== undefined) r["urgent"] = t.urgent;
   if (t.description !== undefined) r["description"] = t.description;
-  if (t.subtasks !== undefined) r["subtasks"] = t.subtasks;
   if (t.dependsOn !== undefined) r["depends_on"] = t.dependsOn;
   if (t.tagIds !== undefined) r["tag_ids"] = t.tagIds;
   if (t.order !== undefined) r["position"] = t.order;
@@ -510,7 +515,7 @@ const entryRow = (e: Partial<TimeEntry>) => {
   if (e.id !== undefined) r["id"] = e.id;
   if (e.userId !== undefined) r["user_id"] = e.userId;
   if (e.description !== undefined) r["description"] = e.description;
-  if (e.projectId !== undefined) r["project_id"] = e.projectId;
+  if (e.clientId !== undefined) r["client_id"] = e.clientId;
   if (e.taskId !== undefined) r["task_id"] = e.taskId;
   if (e.tagIds !== undefined) r["tag_ids"] = e.tagIds;
   if (e.start !== undefined) r["started_at"] = e.start;
@@ -519,40 +524,38 @@ const entryRow = (e: Partial<TimeEntry>) => {
 };
 
 export const remote = {
-  // projects
-  addClient: (c: Client) => run(db().from("clients").insert({ id: c.id, name: c.name })),
-  async addProject(p: Project, section: Section) {
+  // clients
+  async addClient(c: Client, section: Section) {
     await run(
       db()
-        .from("projects")
-        .insert({ id: p.id, name: p.name, client_id: p.clientId, color: p.color }),
+        .from("clients")
+        .insert({ id: c.id, name: c.name, color: c.color, archived: !!c.archived }),
     );
-    if (p.memberIds.length)
+    if (c.memberIds.length)
       await run(
         db()
-          .from("project_members")
-          .insert(p.memberIds.map((u) => ({ project_id: p.id, user_id: u }))),
+          .from("client_members")
+          .insert(c.memberIds.map((u) => ({ client_id: c.id, user_id: u }))),
       );
     await run(
       db()
         .from("sections")
-        .insert({ id: section.id, project_id: p.id, name: section.name, position: section.order }),
+        .insert({ id: section.id, client_id: c.id, name: section.name, position: section.order }),
     );
   },
-  async updateProject(id: string, patch: Partial<Project>) {
+  async updateClient(id: string, patch: Partial<Client>) {
     const r: Record<string, unknown> = {};
     if (patch.name !== undefined) r["name"] = patch.name;
     if (patch.color !== undefined) r["color"] = patch.color;
-    if (patch.clientId !== undefined) r["client_id"] = patch.clientId;
     if (patch.archived !== undefined) r["archived"] = patch.archived;
-    if (Object.keys(r).length) await run(db().from("projects").update(r).eq("id", id));
+    if (Object.keys(r).length) await run(db().from("clients").update(r).eq("id", id));
     if (patch.memberIds) {
-      await run(db().from("project_members").delete().eq("project_id", id));
+      await run(db().from("client_members").delete().eq("client_id", id));
       if (patch.memberIds.length)
         await run(
           db()
-            .from("project_members")
-            .insert(patch.memberIds.map((u) => ({ project_id: id, user_id: u }))),
+            .from("client_members")
+            .insert(patch.memberIds.map((u) => ({ client_id: id, user_id: u }))),
         );
     }
   },
@@ -562,7 +565,7 @@ export const remote = {
     run(
       db()
         .from("sections")
-        .insert({ id: s.id, project_id: s.projectId, name: s.name, position: s.order }),
+        .insert({ id: s.id, client_id: s.clientId, name: s.name, position: s.order }),
     ),
   renameSection: (id: string, name: string) =>
     run(db().from("sections").update({ name }).eq("id", id)),
@@ -662,6 +665,18 @@ export const remote = {
     await run(db().from("app_settings").update({ logo_url: url }).eq("id", 1));
     return url;
   },
+  upsertTemplate: (t: TaskTemplate) =>
+    run(
+      db().from("task_templates").upsert({
+        id: t.id,
+        name: t.name,
+        description: t.description,
+        estimate_hours: t.estimateHours,
+        steps: t.steps,
+        position: t.order,
+      }),
+    ),
+  deleteTemplate: (id: string) => run(db().from("task_templates").delete().eq("id", id)),
 
   // time tracking
   async startEntry(e: TimeEntry) {
@@ -687,13 +702,15 @@ export const remote = {
   // minhas tarefas
   upsertMySection: (m: MySection) =>
     run(
-      db()
-        .from("my_sections")
-        .upsert({ id: m.id, user_id: m.userId, name: m.name, position: m.order }),
+      db().from("my_sections").upsert({
+        id: m.id,
+        user_id: m.userId,
+        name: m.name,
+        position: m.order,
+        is_inbox: m.inbox,
+      }),
     ),
-  async deleteMySection(id: string) {
-    await run(db().from("my_sections").delete().eq("id", id));
-  },
+  deleteMySection: (id: string) => run(db().from("my_sections").delete().eq("id", id)),
   async reorderMySections(list: MySection[]) {
     await Promise.all(
       list.map((m) => run(db().from("my_sections").update({ position: m.order }).eq("id", m.id))),

@@ -34,7 +34,8 @@ export const fmtDec = (h: number) =>
 
 /** seconds -> "01:05:09" */
 export const fmtClock = (secs: number) => {
-  const s = Math.max(0, Math.floor(secs));
+  // round away float noise first (20399.9999 s must read 05:40:00, not 05:39:59)
+  const s = Math.max(0, Math.floor(Math.round(secs * 1000) / 1000));
   const h = Math.floor(s / 3600),
     m = Math.floor((s % 3600) / 60),
     r = s % 60;
