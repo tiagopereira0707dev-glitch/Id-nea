@@ -284,9 +284,14 @@ export default function SavedViewPage({ id }: { id: string }) {
   const ctx = { clients: s.clients, users: s.users, statuses: s.statuses };
   const groups = useMemo(() => {
     if (!draft) return [];
-    const list = sortTasks(filterTasks(s.tasks, draft.filters, ctx), draft.sortBy, ctx);
+    const list = sortTasks(
+      filterTasks(s.tasks, draft.filters, ctx),
+      draft.sortBy,
+      ctx,
+      view?.manualOrder ?? [],
+    );
     return groupTasks(list, draft.groupBy, ctx);
-  }, [draft, s.tasks, s.clients, s.users, s.statuses]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, s.tasks, s.clients, s.users, s.statuses, view?.manualOrder]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!view || !draft) {
     return (
@@ -310,6 +315,23 @@ export default function SavedViewPage({ id }: { id: string }) {
       sortBy: view.sortBy,
     });
   const total = groups.reduce((a, g) => a + g.tasks.length, 0);
+  const manual = draft.sortBy === "manual";
+  // manual order: drag within a group; the new position is saved for this view only
+  const moveInView =
+    manual && canEdit
+      ? (taskId: string, groupId: string, beforeId: string | null) => {
+          const group = groups.find((g) => g.id === groupId);
+          if (!group?.tasks.some((t) => t.id === taskId)) return; // other groups are defined by the task's fields
+          const flat = groups.flatMap((g) => g.tasks.map((t) => t.id)).filter((x) => x !== taskId);
+          const groupIds = group.tasks.map((t) => t.id).filter((x) => x !== taskId);
+          const anchor = beforeId && beforeId !== taskId ? beforeId : null;
+          const at = anchor
+            ? flat.indexOf(anchor)
+            : flat.indexOf(groupIds[groupIds.length - 1] ?? "") + 1;
+          flat.splice(at < 0 ? flat.length : at, 0, taskId);
+          s.setViewOrder(view.id, flat);
+        }
+      : undefined;
 
   return (
     <div className="mx-auto max-w-[1500px] px-4 py-6 md:px-8 md:py-8">
@@ -374,6 +396,7 @@ export default function SavedViewPage({ id }: { id: string }) {
         defaultColumns={["assignee", "workDate", "status", "client", "dueDate", "estimate"]}
         groups={groups}
         worked={worked}
+        onMove={moveInView}
         emptyText="Nenhuma tarefa com estes filtros."
         toolbar={
           <div className="mr-auto flex flex-wrap items-center gap-2">
@@ -411,6 +434,13 @@ export default function SavedViewPage({ id }: { id: string }) {
                 ))}
               </select>
             </label>
+            <span className="text-[12px] text-ink-3">
+              {manual
+                ? canEdit
+                  ? "Arraste as tarefas para cima ou para baixo. A ordem vale só para esta visão."
+                  : "Ordem manual definida por quem criou a visão."
+                : `A ordenação por “${SORT_LABELS[draft.sortBy]}” controla a posição. Escolha “Ordem manual” para arrastar.`}
+            </span>
           </div>
         }
       />

@@ -149,6 +149,7 @@ interface ViewRow {
   filters: Partial<SavedView["filters"]>;
   group_by: SavedView["groupBy"];
   sort_by: SavedView["sortBy"];
+  manual_order: string[] | null;
 }
 interface TemplateRow {
   id: string;
@@ -384,6 +385,7 @@ export const loaders = {
       filters: { ...emptyFilters(), ...r.filters },
       groupBy: r.group_by,
       sortBy: r.sort_by,
+      manualOrder: r.manual_order ?? [],
     }));
   },
   async templates() {
@@ -744,6 +746,7 @@ export const remote = {
         filters: v.filters,
         group_by: v.groupBy,
         sort_by: v.sortBy,
+        manual_order: v.manualOrder,
       }),
     ),
   deleteView: (id: string) => run(db().from("saved_views").delete().eq("id", id)),

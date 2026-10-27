@@ -67,7 +67,8 @@ interface State {
   updateClient: (id: string, patch: Partial<Client>) => void;
   addSection: (clientId: string, name: string) => void;
   renameSection: (id: string, name: string) => void;
-  deleteSection: (id: string) => void;
+  /** tasks move to `moveTo` (default: the first other section) */
+  deleteSection: (id: string, moveTo?: string) => void;
   moveSection: (id: string, dir: -1 | 1) => void;
 
   // tasks
@@ -118,7 +119,11 @@ interface State {
   deleteTemplate: (id: string) => void;
 
   // saved views
-  saveView: (v: Omit<SavedView, "id" | "ownerId" | "order"> & { id?: string }) => string;
+  saveView: (
+    v: Omit<SavedView, "id" | "ownerId" | "order" | "manualOrder"> & { id?: string },
+  ) => string;
+  /** manual order of a view (drag and drop); never touches the tasks themselves */
+  setViewOrder: (id: string, taskIds: string[]) => void;
   deleteView: (id: string) => void;
 
   markNotificationsRead: () => void;
@@ -265,14 +270,14 @@ export const useStore = create<State>()(
           set((s) => ({ sections: s.sections.map((x) => (x.id === id ? { ...x, name } : x)) }));
           push(() => remote.renameSection(id, name));
         },
-        deleteSection: (id) => {
+        deleteSection: (id, moveTo) => {
           const s = get();
           const sec = s.sections.find((x) => x.id === id);
           if (!sec) return;
           const siblings = s.sections
             .filter((x) => x.clientId === sec.clientId && x.id !== id)
             .sort((a, b) => a.order - b.order);
-          const target = siblings[0];
+          const target = siblings.find((x) => x.id === moveTo) ?? siblings[0];
           if (!target) return; // a client always keeps one section
           set({
             sections: s.sections.filter((x) => x.id !== id),
@@ -564,6 +569,10 @@ export const useStore = create<State>()(
         // One running timer per person: starting a new one closes the previous one.
         // Elapsed time is always computed from `start`, so closing the browser loses nothing.
         startTimer: (e) => {
+          if (!e.tagIds.length)
+            return onRemoteError(
+              new Error("Escolha pelo menos uma etiqueta para iniciar o timer."),
+            );
           const entry: TimeEntry = {
             id: uid(),
             userId: get().currentUserId,
@@ -591,6 +600,10 @@ export const useStore = create<State>()(
           push(() => remote.stopEntries(userId, at));
         },
         addEntry: (e) => {
+          if (!e.tagIds.length)
+            return onRemoteError(
+              new Error("Escolha pelo menos uma etiqueta para salvar o registro."),
+            );
           const entry: TimeEntry = { id: uid(), userId: get().currentUserId, edits: [], ...e };
           set((s) => ({ entries: [entry, ...s.entries] }));
           push(() => remote.addEntry(entry));
@@ -745,6 +758,7 @@ export const useStore = create<State>()(
                 id: uid(),
                 ownerId: get().currentUserId,
                 order: get().savedViews.length,
+                manualOrder: [],
               };
           set((s) => ({
             savedViews: existing
@@ -753,6 +767,13 @@ export const useStore = create<State>()(
           }));
           push(() => remote.upsertView(view));
           return view.id;
+        },
+        setViewOrder: (id, taskIds) => {
+          const view = get().savedViews.find((x) => x.id === id);
+          if (!view) return;
+          const next = { ...view, manualOrder: taskIds };
+          set((s) => ({ savedViews: s.savedViews.map((x) => (x.id === id ? next : x)) }));
+          push(() => remote.upsertView(next));
         },
         deleteView: (id) => {
           set((s) => ({ savedViews: s.savedViews.filter((x) => x.id !== id) }));

@@ -181,7 +181,7 @@ export interface ViewFilters {
 }
 
 export type ViewGroup = "none" | "client" | "assignee" | "status";
-export type ViewSort = "workDate" | "dueDate" | "client" | "name" | "status";
+export type ViewSort = "workDate" | "dueDate" | "client" | "name" | "status" | "manual";
 
 /** Saved task query (Asana-style "filtered view"), reachable from the sidebar. */
 export interface SavedView {
@@ -193,4 +193,6 @@ export interface SavedView {
   filters: ViewFilters;
   groupBy: ViewGroup;
   sortBy: ViewSort;
+  /** task ids in the order chosen by dragging ("Ordem manual"); belongs to this view only */
+  manualOrder: string[];
 }

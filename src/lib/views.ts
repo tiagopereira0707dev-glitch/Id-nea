@@ -24,6 +24,7 @@ export const SORT_LABELS: Record<SavedView["sortBy"], string> = {
   client: "Cliente",
   name: "Nome",
   status: "Status",
+  manual: "Ordem manual (arrastar)",
 };
 
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
@@ -86,7 +87,13 @@ export function filterTasks(tasks: Task[], f: ViewFilters, ctx: Ctx) {
   );
 }
 
-export function sortTasks(tasks: Task[], by: SavedView["sortBy"], ctx: Ctx) {
+export function sortTasks(
+  tasks: Task[],
+  by: SavedView["sortBy"],
+  ctx: Ctx,
+  manualOrder: string[] = [],
+) {
+  const manual = new Map(manualOrder.map((id, i) => [id, i]));
   const client = new Map(ctx.clients.map((c) => [c.id, c.name]));
   const status = new Map(ctx.statuses.map((s) => [s.id, s.order]));
   const dateKey = (d: string | null) => d ?? "9999-12-31"; // tasks without date go last
@@ -107,6 +114,13 @@ export function sortTasks(tasks: Task[], by: SavedView["sortBy"], ctx: Ctx) {
         return (status.get(a.statusId) ?? 0) - (status.get(b.statusId) ?? 0);
       case "name":
         return a.name.localeCompare(b.name);
+      case "manual":
+        // tasks never placed by hand go after the placed ones, by work date
+        return (
+          (manual.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+            (manual.get(b.id) ?? Number.MAX_SAFE_INTEGER) ||
+          dateKey(a.workDate).localeCompare(dateKey(b.workDate))
+        );
     }
   });
 }

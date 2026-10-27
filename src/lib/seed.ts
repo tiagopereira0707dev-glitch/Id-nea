@@ -758,6 +758,7 @@ export const seedSavedViews: SavedView[] = [
     filters: filters({ statusIds: ["st-aprovacao", "st-cobrar"] }),
     groupBy: "client",
     sortBy: "workDate",
+    manualOrder: [],
   },
   {
     id: "v-alessandra",
@@ -768,6 +769,7 @@ export const seedSavedViews: SavedView[] = [
     filters: filters({ assigneeIds: ["u-alessandra"] }),
     groupBy: "none",
     sortBy: "workDate",
+    manualOrder: [],
   },
   {
     id: "v-bruno",
@@ -778,6 +780,7 @@ export const seedSavedViews: SavedView[] = [
     filters: filters({ assigneeIds: ["u-bruno"] }),
     groupBy: "none",
     sortBy: "workDate",
+    manualOrder: [],
   },
 ];
 
