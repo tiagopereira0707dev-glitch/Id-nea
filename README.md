@@ -51,6 +51,10 @@ src/
 - **Urgente é etiqueta**, não status — a tarefa pode ser urgente e continuar "Em revisão".
 - **Status editáveis pelo admin** (nome, cor, ordem, se finaliza): Pendente, Faltam informações, Alteração, Em andamento, Revisão, Enviar para aprovação, Publicar, Publicado/Finalizado, Cobrar.
 - **Um cronômetro ativo por usuário**; o tempo é calculado a partir do `start` gravado, então fechar o navegador não perde horas.
+- **Etiqueta obrigatória** em todo início de timer (barra, tarefa, "continuar") e no lançamento manual. Ao iniciar uma tarefa "Pendente", o app oferece mudar só ela para "Em andamento". Ao parar um timer de tarefa, pede (opcional) um comentário do que foi feito — o timer segue contando enquanto se escreve; atividades livres param direto.
+- **Texto formatado** (negrito, itálico, link, títulos, listas) em descrições, comentários e instruções de modelo; `@` sugere pessoas e notifica quem foi mencionado.
+- **Totais do cliente** = horas das tarefas + atividades livres (apontamentos com cliente e sem tarefa), mostrados separados.
+- **Visões salvas** com "Ordem manual (arrastar)": a ordem pertence à visão e não altera as tarefas. Com ordenação automática, é ela que define a posição.
 - **Edição de horas**: membro edita os próprios registros só no mesmo dia; depois disso apenas admin, com histórico (quem, quando, antes → depois).
 - **Estimado × trabalhado** na tarefa, na seção e nos relatórios.
 - Perfis **Administrador** e **Membro**. No modo demonstração, o seletor "Entrar como" no avatar troca de perfil.
@@ -66,7 +70,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 2. **SQL Editor** → executar, nesta ordem, os arquivos de `supabase/migrations/`:
    - `20261016120000_init.sql` — tabelas, RLS, gatilhos, buckets de storage, realtime, status e etiquetas padrão;
    - `20261021120000_my_tasks_views.sql` — etiquetas nas tarefas, seções pessoais de "Minhas tarefas" e visões salvas;
-   - `20261023120000_clients_subtasks_templates.sql` — clientes no lugar de projetos (converte os dados existentes), subtarefas reais, modelos de tarefa e caixa fixa em "Minhas tarefas".
+   - `20261023120000_clients_subtasks_templates.sql` — clientes no lugar de projetos (converte os dados existentes), subtarefas reais, modelos de tarefa e caixa fixa em "Minhas tarefas";
+   - `20261027120000_view_manual_order.sql` — "Ordem manual" nas visões salvas.
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
 5. Variáveis de ambiente (`.env.example`): no Lovable em *Build secrets*; na VPS no `.env` do build.
