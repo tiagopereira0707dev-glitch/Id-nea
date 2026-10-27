@@ -139,7 +139,9 @@ export default function MyTasks() {
             <button
               onClick={() => {
                 if (
-                  confirm(`Excluir a seção "${g.name}"? As tarefas voltam para a primeira seção.`)
+                  confirm(
+                    `Excluir a seção "${g.name}"? As tarefas dela voltam para “${s.mySections.find((m) => m.userId === me.id && m.inbox)?.name ?? "Recém atribuídas"}”.`,
+                  )
                 )
                   s.deleteMySection(g.id);
                 close();

@@ -19,6 +19,7 @@ import { chipStyle, cn, dayLabel, fmtDec, isOverdue } from "@/lib/utils";
 import { Popover, StatusSelect, UrgentTag } from "./common";
 import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
 import { HoursInput } from "./HoursInput";
+import { childrenOf, rollup } from "@/lib/tasks";
 
 // ---------------------------------------------------------------------------
 // Columns
@@ -303,7 +304,18 @@ export function TaskTagsCell({ task }: { task: Task }) {
   );
 }
 
-function Cell({ task, col, worked }: { task: Task; col: ColumnId; worked: number }) {
+function Cell({
+  task,
+  col,
+  worked,
+  rolledEstimate,
+}: {
+  task: Task;
+  col: ColumnId;
+  worked: number;
+  /** set for a delivery with steps: its estimate is the sum of the steps (+ coordination) */
+  rolledEstimate?: number | undefined;
+}) {
   const updateTask = useStore((s) => s.updateTask);
   const client = useStore((s) => s.clients.find((c) => c.id === task.clientId));
   const done = useTaskDone(task);
@@ -361,6 +373,15 @@ function Cell({ task, col, worked }: { task: Task; col: ColumnId; worked: number
     case "tags":
       return <TaskTagsCell task={task} />;
     case "estimate":
+      if (rolledEstimate !== undefined)
+        return (
+          <span
+            className="w-full px-1 text-right text-[13px] tnum"
+            title="Soma das etapas e da coordenação"
+          >
+            {fmtDec(rolledEstimate)}
+          </span>
+        );
       return (
         <HoursInput
           value={task.estimateHours}
@@ -368,7 +389,8 @@ function Cell({ task, col, worked }: { task: Task; col: ColumnId; worked: number
         />
       );
     case "worked": {
-      const over = task.estimateHours > 0 && worked > task.estimateHours;
+      const est = rolledEstimate ?? task.estimateHours;
+      const over = est > 0 && worked > est;
       return (
         <span
           className={cn(
@@ -406,6 +428,9 @@ export function TaskTable({
   onRenameGroup,
   toolbar,
   emptyText = "Nenhuma tarefa.",
+  nestSteps = false,
+  totalLabel = "TOT",
+  totalTitle,
 }: {
   storageKey: string;
   defaultColumns: ColumnId[];
@@ -418,6 +443,11 @@ export function TaskTable({
   onRenameGroup?: ((groupId: string, name: string) => void) | undefined;
   toolbar?: ReactNode;
   emptyText?: string;
+  /** client lists: steps are listed under their delivery, which shows the summed hours */
+  nestSteps?: boolean;
+  /** what the group total is (e.g. "Horas das tarefas") */
+  totalLabel?: string;
+  totalTitle?: string;
 }) {
   const { prefs, setPrefs, reset } = useColumnPrefs(storageKey, defaultColumns);
   const cols = prefs.order.filter((c) => !prefs.hidden.includes(c));
@@ -454,6 +484,8 @@ export function TaskTable({
   };
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
+  const [dragCol, setDragCol] = useState<ColumnId | null>(null);
+  const [overCol, setOverCol] = useState<ColumnId | null>(null);
 
   const estimateIdx = cols.indexOf("estimate");
   const workedIdx = cols.indexOf("worked");
@@ -479,6 +511,35 @@ export function TaskTable({
                 label={COLUMN_DEFS[c].label}
                 className={COLUMN_DEFS[c].align === "right" ? "justify-end text-right" : ""}
                 onResize={(e) => startResize(c, e)}
+                dragging={dragCol === c}
+                dropTarget={overCol === c && dragCol !== c}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("text/column", c);
+                  e.dataTransfer.effectAllowed = "move";
+                  setDragCol(c);
+                }}
+                onDragOver={(e) => {
+                  if (!e.dataTransfer.types.includes("text/column")) return;
+                  e.preventDefault();
+                  setOverCol(c);
+                }}
+                onDrop={(e) => {
+                  const from = e.dataTransfer.getData("text/column") as ColumnId;
+                  e.preventDefault();
+                  setDragCol(null);
+                  setOverCol(null);
+                  if (!from || from === c) return;
+                  // dropping on a column puts the dragged one in its place
+                  const order = prefs.order.filter((x) => x !== from);
+                  const at =
+                    order.indexOf(c) + (prefs.order.indexOf(from) < prefs.order.indexOf(c) ? 1 : 0);
+                  order.splice(at, 0, from);
+                  setPrefs({ ...prefs, order });
+                }}
+                onDragEnd={() => {
+                  setDragCol(null);
+                  setOverCol(null);
+                }}
               />
             ))}
             <div />
@@ -496,6 +557,9 @@ export function TaskTable({
               menu={groupMenu?.(g, i)}
               onRename={onRenameGroup}
               totLabelIdx={firstHours === undefined ? -1 : firstHours}
+              nestSteps={nestSteps}
+              totalLabel={totalLabel}
+              totalTitle={totalTitle}
             />
           ))}
           {!groups.some((g) => g.tasks.length) && !onAddTask && (
@@ -511,15 +575,36 @@ function HeaderCell({
   label,
   className,
   onResize,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
+  dragging,
+  dropTarget,
 }: {
   label: string;
   className?: string;
   onResize: (e: React.MouseEvent) => void;
+  onDragStart?: (e: React.DragEvent) => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: (e: React.DragEvent) => void;
+  onDragEnd?: () => void;
+  dragging?: boolean;
+  dropTarget?: boolean;
 }) {
   return (
     <div
+      draggable={!!onDragStart}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onDragEnd={onDragEnd}
+      title={onDragStart ? "Arraste para mudar a posição da coluna" : undefined}
       className={cn(
         "relative flex h-full items-center truncate border-r border-line/60 px-2.5",
+        onDragStart && "cursor-grab select-none active:cursor-grabbing",
+        dragging && "opacity-40",
+        dropTarget && "bg-brand/15 shadow-[inset_2px_0_0_0_rgb(var(--brand))]",
         className,
       )}
     >
@@ -544,6 +629,9 @@ function Group({
   menu,
   onRename,
   totLabelIdx,
+  nestSteps,
+  totalLabel,
+  totalTitle,
 }: {
   group: TaskGroup;
   index: number;
@@ -555,8 +643,14 @@ function Group({
   menu: ReactNode;
   onRename?: ((groupId: string, name: string) => void) | undefined;
   totLabelIdx: number;
+  nestSteps: boolean;
+  totalLabel: string;
+  totalTitle?: string | undefined;
 }) {
   const me = useMe();
+  const allTasks = useStore((s) => s.tasks);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const stepsOf = (id: string) => (nestSteps ? childrenOf(allTasks, id) : []);
   const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(group.name);
@@ -570,13 +664,14 @@ function Group({
   };
   useEffect(() => setName(group.name), [group.name]);
 
-  const totals = useMemo(
-    () => ({
-      estimate: group.tasks.reduce((a, t) => a + t.estimateHours, 0),
-      worked: group.tasks.reduce((a, t) => a + (worked.get(t.id) ?? 0), 0),
-    }),
-    [group.tasks, worked],
-  );
+  // a delivery already includes its steps, so each time entry is counted once
+  const totals = useMemo(() => {
+    const r = group.tasks.map((t) => (nestSteps ? rollup(t, allTasks, worked) : null));
+    return {
+      estimate: group.tasks.reduce((a, t, i) => a + (r[i]?.estimate ?? t.estimateHours), 0),
+      worked: group.tasks.reduce((a, t, i) => a + (r[i]?.worked ?? worked.get(t.id) ?? 0), 0),
+    };
+  }, [group.tasks, worked, nestSteps, allTasks]);
 
   const drop = (e: React.DragEvent) => {
     if (!onMove) return;
@@ -635,23 +730,54 @@ function Group({
 
       {open && (
         <>
-          {group.tasks.map((t) => (
-            <Row
-              key={t.id}
-              task={t}
-              cols={cols}
-              template={template}
-              worked={worked.get(t.id) ?? 0}
-              draggable={!!onMove}
-              dropBefore={dropAt === t.id}
-              onDragOver={(e) => {
-                if (!onMove) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setDropAt(t.id);
-              }}
-            />
-          ))}
+          {group.tasks.map((t) => {
+            const steps = stepsOf(t.id);
+            const r = steps.length ? rollup(t, allTasks, worked) : null;
+            const expanded = !collapsed.has(t.id);
+            return (
+              <div key={t.id}>
+                <Row
+                  task={t}
+                  cols={cols}
+                  template={template}
+                  worked={r?.worked ?? worked.get(t.id) ?? 0}
+                  rolledEstimate={r?.estimate}
+                  stepCount={steps.length}
+                  expanded={expanded}
+                  onToggle={() =>
+                    setCollapsed((c) => {
+                      const n = new Set(c);
+                      if (n.has(t.id)) n.delete(t.id);
+                      else n.add(t.id);
+                      return n;
+                    })
+                  }
+                  draggable={!!onMove}
+                  dropBefore={dropAt === t.id}
+                  onDragOver={(e) => {
+                    if (!onMove) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDropAt(t.id);
+                  }}
+                />
+                {expanded &&
+                  steps.map((st) => (
+                    <Row
+                      key={st.id}
+                      task={st}
+                      cols={cols}
+                      template={template}
+                      worked={worked.get(st.id) ?? 0}
+                      isStep
+                      draggable={false}
+                      dropBefore={false}
+                      onDragOver={() => {}}
+                    />
+                  ))}
+              </div>
+            );
+          })}
           <div
             onDragOver={(e) => {
               if (!onMove) return;
@@ -702,7 +828,12 @@ function Group({
                     {fmtDec(totals.worked)}
                   </span>
                 ) : i === totLabelIdx - 1 ? (
-                  <span className="text-[11px] font-semibold tracking-wider text-ink-3">TOT</span>
+                  <span
+                    className="whitespace-nowrap text-[11px] font-semibold tracking-wider text-ink-3"
+                    title={totalTitle}
+                  >
+                    {totalLabel}
+                  </span>
                 ) : null}
               </div>
             ))}
@@ -722,6 +853,11 @@ function Row({
   draggable,
   dropBefore,
   onDragOver,
+  rolledEstimate,
+  stepCount = 0,
+  expanded = false,
+  onToggle,
+  isStep = false,
 }: {
   task: Task;
   cols: ColumnId[];
@@ -730,6 +866,11 @@ function Row({
   draggable: boolean;
   dropBefore: boolean;
   onDragOver: (e: React.DragEvent) => void;
+  rolledEstimate?: number | undefined;
+  stepCount?: number;
+  expanded?: boolean;
+  onToggle?: () => void;
+  isStep?: boolean;
 }) {
   const openTask = useStore((s) => s.openTask);
   const done = useTaskDone(task);
@@ -744,21 +885,41 @@ function Row({
       onClick={() => openTask(task.id)}
       className={cn(
         "group/row relative grid h-11 cursor-pointer items-center border-b border-line/60 text-[13.5px] hover:bg-hover/60",
+        isStep && "bg-raised/40 text-[13px]",
         dropBefore &&
           "before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-brand",
       )}
       style={{ gridTemplateColumns: template }}
     >
       <div className="flex h-full min-w-0 items-center gap-2 border-r border-line/60 pl-2 pr-3">
-        <GripVertical
-          className={cn(
-            "h-4 w-4 shrink-0 text-ink-3 opacity-0",
-            draggable && "cursor-grab group-hover/row:opacity-100",
-          )}
-        />
+        {isStep ? (
+          <CornerDownRight className="ml-6 h-3.5 w-3.5 shrink-0 text-ink-3" />
+        ) : (
+          <GripVertical
+            className={cn(
+              "h-4 w-4 shrink-0 text-ink-3 opacity-0",
+              draggable && "cursor-grab group-hover/row:opacity-100",
+            )}
+          />
+        )}
+        {stepCount > 0 && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle?.();
+            }}
+            className="-ml-1 grid h-5 w-5 shrink-0 place-items-center rounded text-ink-3 hover:bg-hover hover:text-ink"
+            aria-label={expanded ? "Recolher etapas" : "Mostrar etapas"}
+            title={expanded ? "Recolher etapas" : "Mostrar etapas"}
+          >
+            <ChevronDown
+              className={cn("h-3.5 w-3.5 transition-transform", !expanded && "-rotate-90")}
+            />
+          </button>
+        )}
         <DoneToggle task={task} />
         <span className={cn("truncate", done && "text-ink-3 line-through")}>{task.name}</span>
-        <ParentLabel task={task} />
+        {!isStep && <ParentLabel task={task} />}
         {task.urgent && <UrgentTag small />}
         <TaskMeta task={task} />
       </div>
@@ -766,9 +927,15 @@ function Row({
         <div
           key={c}
           className="flex h-full min-w-0 items-center border-r border-line/60 px-1"
-          onClick={(e) => c !== "client" && c !== "tema" && c !== "worked" && e.stopPropagation()}
+          onClick={(e) =>
+            c !== "client" &&
+            c !== "tema" &&
+            c !== "worked" &&
+            !(c === "estimate" && rolledEstimate !== undefined) &&
+            e.stopPropagation()
+          }
         >
-          <Cell task={task} col={c} worked={worked} />
+          <Cell task={task} col={c} worked={worked} rolledEstimate={rolledEstimate} />
         </div>
       ))}
       <div />

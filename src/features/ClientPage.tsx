@@ -14,7 +14,8 @@ import { useMe, useStore } from "@/store/useStore";
 import { NewTaskModal } from "@/components/NewTaskModal";
 import { NewClientModal } from "@/components/NewClientModal";
 import type { Task } from "@/lib/types";
-import { cn, entryHours } from "@/lib/utils";
+import { cn, entryHours, fmtHM } from "@/lib/utils";
+import { format, parseISO } from "date-fns";
 import { Avatar, AvatarStack, Popover, Segmented } from "@/components/common";
 import { ListView } from "./client/ListView";
 import { BoardView } from "./client/BoardView";
@@ -94,6 +95,7 @@ export default function ClientPage({ id }: { id: string }) {
             <div className="min-w-0">
               <div className="text-[12px] text-ink-3">Cliente</div>
               <h1 className="truncate text-[22px] font-semibold leading-tight">{client.name}</h1>
+              <ClientHours clientId={client.id} />
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -240,6 +242,65 @@ export default function ClientPage({ id }: { id: string }) {
       </div>
       <NewTaskModal open={newTask} onClose={() => setNewTask(false)} clientId={client.id} />
       <NewClientModal open={editing} onClose={() => setEditing(false)} client={client} />
+    </div>
+  );
+}
+
+/**
+ * Client total = hours on tasks/steps + free activities (entries without a task).
+ * The list's "Horas das tarefas" only counts the first part, so both are shown here.
+ */
+function ClientHours({ clientId }: { clientId: string }) {
+  const entries = useStore((s) => s.entries);
+  const users = useStore((s) => s.users);
+  const mine = entries.filter((e) => e.clientId === clientId);
+  const onTasks = mine.filter((e) => e.taskId).reduce((a, e) => a + entryHours(e), 0);
+  const free = mine.filter((e) => !e.taskId).sort((a, b) => b.start.localeCompare(a.start));
+  const freeHours = free.reduce((a, e) => a + entryHours(e), 0);
+  return (
+    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-3 tnum">
+      <span>
+        Total do cliente <b className="text-ink">{fmtHM(onTasks + freeHours)}</b>
+      </span>
+      <span>= tarefas {fmtHM(onTasks)}</span>
+      <span>+ atividades livres {fmtHM(freeHours)}</span>
+      <Popover
+        trigger={
+          <button className="text-brand hover:underline" disabled={!free.length}>
+            {free.length
+              ? `ver ${free.length} ${free.length === 1 ? "apontamento livre" : "apontamentos livres"}`
+              : ""}
+          </button>
+        }
+      >
+        {() => (
+          <div className="w-[420px] p-2">
+            <div className="label px-2 pb-1.5 pt-1">Atividades livres (sem tarefa)</div>
+            <div className="max-h-72 overflow-y-auto">
+              {free.map((e) => (
+                <div
+                  key={e.id}
+                  className="flex items-center gap-3 rounded-md px-2 py-1.5 text-[12.5px] hover:bg-hover"
+                >
+                  <span className="w-12 shrink-0 text-ink-3 tnum">
+                    {format(parseISO(e.start), "dd/MM")}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{e.description}</span>
+                  <span className="shrink-0 text-ink-3">
+                    {users.find((u) => u.id === e.userId)?.name.split(" ")[0]}
+                  </span>
+                  <span className="w-14 shrink-0 text-right font-medium tnum">
+                    {fmtHM(entryHours(e))}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="px-2 pt-2 text-[11.5px] text-ink-3">
+              Entram no total do cliente e nos relatórios, mas não no “Horas das tarefas” da lista.
+            </p>
+          </div>
+        )}
+      </Popover>
     </div>
   );
 }

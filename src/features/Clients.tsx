@@ -50,6 +50,9 @@ export default function Clients() {
           const hours = s.entries
             .filter((e) => e.clientId === c.id)
             .reduce((a, e) => a + entryHours(e), 0);
+          const freeHours = s.entries
+            .filter((e) => e.clientId === c.id && !e.taskId)
+            .reduce((a, e) => a + entryHours(e), 0);
           const pct = deliveries.length ? Math.round((done / deliveries.length) * 100) : 0;
           return (
             <Link
@@ -89,7 +92,10 @@ export default function Clients() {
                 <AvatarStack users={s.users.filter((u) => c.memberIds.includes(u.id))} size={26} />
                 <span className="inline-flex items-center gap-1.5 text-[12.5px] text-ink-2 tnum">
                   <Clock3 className="h-3.5 w-3.5" />
-                  {fmtHM(hours)} <span className="text-ink-3">/ {fmtHM(est)} est.</span>
+                  <span title={`Inclui ${fmtHM(freeHours)} de atividades livres (sem tarefa)`}>
+                    {fmtHM(hours)}
+                  </span>
+                  <span className="text-ink-3">/ {fmtHM(est)} est.</span>
                 </span>
               </div>
             </Link>
