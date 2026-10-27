@@ -4,6 +4,7 @@ import { useStore } from "@/store/useStore";
 import type { TaskTemplate, TemplateStep } from "@/lib/types";
 import { cn, fmtHM, uid } from "@/lib/utils";
 import { HoursInput } from "./HoursInput";
+import { RichTextEditor } from "./RichText";
 
 type Draft = Omit<TaskTemplate, "id" | "order">;
 
@@ -124,16 +125,16 @@ export function TemplatesEditor() {
               />
             </label>
           </div>
-          <label className="mt-4 block space-y-1.5">
+          <div className="mt-4 space-y-1.5">
             <span className="label">Orientações</span>
-            <textarea
+            <RichTextEditor
+              key={`desc-${selected}`}
               value={draft.description}
-              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-              rows={2}
+              onChange={(html) => setDraft((d) => ({ ...d, description: html }))}
               placeholder="O que esta entrega inclui, links de referência…"
-              className="input h-auto resize-y py-2.5 leading-relaxed"
+              minHeight={56}
             />
-          </label>
+          </div>
 
           <div className="mt-5 flex items-baseline justify-between">
             <span className="label">Etapas (viram subtarefas)</span>
@@ -181,11 +182,13 @@ export function TemplatesEditor() {
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <input
+                <RichTextEditor
+                  key={`step-${selected}-${st.id}`}
+                  className="mt-2"
                   value={st.description}
-                  onChange={(e) => setStep(st.id, { description: e.target.value })}
+                  onChange={(html) => setStep(st.id, { description: html })}
                   placeholder="Orientações da etapa (opcional)"
-                  className="input mt-2 h-8 text-[12.5px]"
+                  minHeight={40}
                 />
               </div>
             ))}

@@ -205,3 +205,43 @@
     display: none !important;
   }
 }
+
+/* Rich text (descriptions, comments, template instructions) */
+.rich h1 {
+  @apply mt-3 mb-1.5 font-display text-[20px] font-semibold;
+}
+.rich h2 {
+  @apply mt-3 mb-1.5 font-display text-[17px] font-semibold;
+}
+.rich h3 {
+  @apply mt-2.5 mb-1 font-display text-[15px] font-semibold;
+}
+.rich p {
+  @apply my-1;
+}
+.rich ul {
+  @apply my-1.5 list-disc pl-5;
+}
+.rich ol {
+  @apply my-1.5 list-decimal pl-5;
+}
+.rich li > p {
+  @apply my-0;
+}
+.rich a {
+  @apply text-brand underline underline-offset-2;
+}
+.rich strong {
+  @apply font-semibold text-ink;
+}
+.rich .mention {
+  @apply rounded bg-brand/15 px-1 font-medium text-brand;
+}
+.rich > :first-child {
+  @apply mt-0;
+}
+.rich.ProseMirror p.is-editor-empty:first-child::before,
+.rich.ProseMirror:has(> p:only-child:empty)::before {
+  content: attr(data-placeholder);
+  @apply pointer-events-none float-left h-0 text-ink-3;
+}
