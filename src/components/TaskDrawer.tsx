@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   AtSign,
   CalendarDays,
@@ -17,6 +17,9 @@ import {
   Tag as TagIcon,
   CornerUpLeft,
   ListTree,
+  RotateCcw,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -28,6 +31,9 @@ import type { Task } from "@/lib/types";
 import { Avatar, Popover, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { HoursInput } from "./HoursInput";
+import { requestStart, requestStop } from "./TimerFlow";
+import { RichTextEditor, RichTextView } from "./RichText";
+import type { Editor } from "@tiptap/react";
 import { Attachments } from "./Attachments";
 import { TaskTagsCell } from "./TaskTable";
 
@@ -70,6 +76,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const now = useNow();
   const task = s.tasks.find((t) => t.id === id);
   const [comment, setComment] = useState("");
+  const commentEditor = useRef<Editor | null>(null);
   const [newStep, setNewStep] = useState("");
   const [tab, setTab] = useState<"comentarios" | "atividade" | "horas">("comentarios");
 
@@ -97,22 +104,41 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const activity = s.activity.filter((a) => a.taskId === id);
 
   const sendComment = () => {
-    if (!comment.trim()) return;
-    s.addComment(id, comment.trim());
+    if (!comment) return;
+    s.addComment(id, comment);
     setComment("");
+    commentEditor.current?.commands.clearContent();
   };
+  const isDone = !!s.statuses.find((x) => x.id === task.statusId)?.done;
+  // reopening puts the task back in progress (or the first open status)
+  const reopenStatus =
+    s.statuses.find((x) => x.name.toLowerCase() === "em andamento")?.id ??
+    [...s.statuses].filter((x) => !x.done).sort((a, b) => a.order - b.order)[0]?.id;
 
   return (
     <div className="relative flex h-full w-full max-w-[640px] flex-col border-l border-line bg-surface shadow-pop animate-slide-in">
       {/* toolbar */}
       <div className="flex items-center gap-2 border-b border-line px-4 sm:px-5 h-14 shrink-0">
-        <button
-          onClick={() => up({ statusId: s.statuses.find((x) => x.done)?.id ?? task.statusId })}
-          className="btn-outline h-8 text-[12.5px]"
-        >
-          <Check className="h-3.5 w-3.5" />
-          <span className="hidden sm:inline">Concluir</span>
-        </button>
+        {isDone ? (
+          <button
+            onClick={() => reopenStatus && up({ statusId: reopenStatus })}
+            className="btn h-8 bg-ok/15 text-[12.5px] text-ok ring-1 ring-inset ring-ok/30 hover:bg-ok/25"
+            title="Tarefa concluída — clique para reabrir"
+          >
+            <Check className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Concluída ·</span>
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reabrir
+          </button>
+        ) : (
+          <button
+            onClick={() => up({ statusId: s.statuses.find((x) => x.done)?.id ?? task.statusId })}
+            className="btn-outline h-8 text-[12.5px]"
+          >
+            <Check className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Concluir</span>
+          </button>
+        )}
         <button
           onClick={() => up({ urgent: !task.urgent })}
           className={cn(
@@ -125,7 +151,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
         </button>
         <div className="flex-1" />
         {runningHere ? (
-          <button onClick={s.stopTimer} className="btn h-8 bg-danger text-white text-[12.5px]">
+          <button onClick={requestStop} className="btn h-8 bg-danger text-white text-[12.5px]">
             <Square className="h-3 w-3 fill-current" />
             <span>
               Parar<span className="hidden sm:inline"> timer</span>
@@ -134,7 +160,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
         ) : (
           <button
             onClick={() =>
-              s.startTimer({
+              requestStart({
                 description: task.name,
                 clientId: task.clientId,
                 taskId: id,
@@ -370,12 +396,12 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
           <div>
             <div className="label mb-2">Descrição</div>
-            <textarea
+            <RichTextEditor
+              key={task.id}
               value={task.description}
-              onChange={(e) => up({ description: e.target.value })}
+              onBlur={(html) => html !== task.description && up({ description: html })}
               placeholder="Adicione detalhes, links do briefing, referências…"
-              rows={3}
-              className="input h-auto py-2.5 leading-relaxed resize-y"
+              mentions
             />
           </div>
 
@@ -399,8 +425,31 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 )}
               </div>
               <div className="overflow-hidden rounded-xl border border-line">
-                {total.steps.map((st) => (
-                  <StepRow key={st.id} step={st} worked={workedById.get(st.id) ?? 0} />
+                {total.steps.map((st, i) => (
+                  <StepRow
+                    key={st.id}
+                    step={st}
+                    worked={workedById.get(st.id) ?? 0}
+                    first={i === 0}
+                    last={i === total.steps.length - 1}
+                    onMove={(dir) => {
+                      // swap positions with the neighbour; other deliveries and the template are untouched
+                      const other = total.steps[i + dir];
+                      if (!other) return;
+                      s.updateTask(st.id, {
+                        order: other.order === st.order ? st.order + dir : other.order,
+                      });
+                      s.updateTask(other.id, { order: st.order });
+                    }}
+                    onDelete={() => {
+                      if (
+                        confirm(
+                          `Excluir a etapa "${st.name}"? As horas já registradas nela continuam no relatório.`,
+                        )
+                      )
+                        s.deleteTask(st.id);
+                    }}
+                  />
                 ))}
                 <div className="flex h-10 items-center gap-2.5 px-3">
                   <Plus className="h-4 w-4 text-ink-3" />
@@ -468,22 +517,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                           })}
                         </span>
                       </div>
-                      <p className="text-[13.5px] text-ink-2 mt-0.5 whitespace-pre-wrap">
-                        {c.text
-                          .split(/(@[A-ZÀ-Ú][\wÀ-ú]+(?: [A-ZÀ-Ú][\wÀ-ú]+)?)/g)
-                          .map((part, i) =>
-                            part.startsWith("@") ? (
-                              <span
-                                key={i}
-                                className="rounded bg-brand/15 px-1 text-brand font-medium"
-                              >
-                                {part}
-                              </span>
-                            ) : (
-                              part
-                            ),
-                          )}
-                      </p>
+                      <RichTextView html={c.text} className="mt-0.5 text-ink-2" />
                     </div>
                   </div>
                 );
@@ -538,21 +572,24 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       {/* comment composer */}
       <div className="border-t border-line p-4 flex items-end gap-2 shrink-0 bg-surface">
         <Avatar user={me} size={30} />
-        <div className="flex-1 rounded-xl border border-line bg-raised focus-within:border-brand">
-          <textarea
+        <div className="min-w-0 flex-1">
+          <RichTextEditor
             value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) sendComment();
-            }}
-            placeholder="Comente ou mencione alguém com @…"
-            rows={1}
-            className="w-full resize-none bg-transparent px-3 pt-2.5 text-[13.5px] outline-none placeholder:text-ink-3"
+            onChange={setComment}
+            mentions
+            minHeight={44}
+            placeholder="Comente ou digite @ para mencionar alguém…"
+            onSubmit={sendComment}
+            editorRef={commentEditor}
           />
-          <div className="flex items-center justify-between px-2 pb-1.5">
+          <div className="flex items-center justify-between px-1 pt-1.5">
             <Popover
               trigger={
-                <button className="icon-btn h-7 w-7" aria-label="Mencionar">
+                <button
+                  className="icon-btn h-7 w-7"
+                  aria-label="Mencionar"
+                  title="Mencionar (ou digite @)"
+                >
                   <AtSign className="h-4 w-4" />
                 </button>
               }
@@ -563,7 +600,14 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                     <button
                       key={u.id}
                       onClick={() => {
-                        setComment((v) => `${v}${v && !v.endsWith(" ") ? " " : ""}@${u.name} `);
+                        commentEditor.current
+                          ?.chain()
+                          .focus()
+                          .insertContent([
+                            { type: "mention", attrs: { id: u.id, label: u.name } },
+                            { type: "text", text: " " },
+                          ])
+                          .run();
                         c();
                       }}
                       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover"
@@ -575,9 +619,10 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 </div>
               )}
             </Popover>
+            <span className="text-[11.5px] text-ink-3">Ctrl+Enter envia</span>
             <button
               onClick={sendComment}
-              disabled={!comment.trim()}
+              disabled={!comment}
               className="btn-primary h-7 px-3 text-[12px]"
             >
               <Send className="h-3.5 w-3.5" />
@@ -591,7 +636,21 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 /** One step of a delivery, editable in place; click the name to open it. */
-function StepRow({ step, worked }: { step: Task; worked: number }) {
+function StepRow({
+  step,
+  worked,
+  first,
+  last,
+  onMove,
+  onDelete,
+}: {
+  step: Task;
+  worked: number;
+  first: boolean;
+  last: boolean;
+  onMove: (dir: -1 | 1) => void;
+  onDelete: () => void;
+}) {
   const updateTask = useStore((s) => s.updateTask);
   const openTask = useStore((s) => s.openTask);
   const done = useTaskDone(step);
@@ -622,6 +681,31 @@ function StepRow({ step, worked }: { step: Task; worked: number }) {
         title="Trabalhado / estimado"
       >
         {fmtDec(worked)} / {fmtDec(step.estimateHours)} h
+      </span>
+      <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        <button
+          disabled={first}
+          onClick={() => onMove(-1)}
+          className="icon-btn h-7 w-7 disabled:opacity-30"
+          aria-label={`Subir ${step.name}`}
+        >
+          <ArrowUp className="h-3.5 w-3.5" />
+        </button>
+        <button
+          disabled={last}
+          onClick={() => onMove(1)}
+          className="icon-btn h-7 w-7 disabled:opacity-30"
+          aria-label={`Descer ${step.name}`}
+        >
+          <ArrowDown className="h-3.5 w-3.5" />
+        </button>
+        <button
+          onClick={onDelete}
+          className="icon-btn h-7 w-7 hover:text-danger"
+          aria-label={`Excluir ${step.name}`}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
       </span>
     </div>
   );
