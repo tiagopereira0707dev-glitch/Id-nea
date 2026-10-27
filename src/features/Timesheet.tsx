@@ -46,6 +46,7 @@ import {
   TimerBar,
 } from "@/components/TimerBar";
 import { taskPath } from "@/lib/tasks";
+import { requestStart } from "@/components/TimerFlow";
 import { hhmm, TimeField, withTime } from "@/components/TimeField";
 
 /** Clockify-style columns: every field keeps its position, even when empty. */
@@ -126,14 +127,35 @@ function EntryTags({ e, editable }: { e: TimeEntry; editable: boolean }) {
   );
 }
 
+/** Field names of the audit trail, in the team's language. */
+const FIELD_LABELS: Record<string, string> = {
+  start: "o horário de início",
+  end: "o horário de término",
+  description: "a descrição",
+  client_id: "o cliente",
+  clientId: "o cliente",
+  task_id: "a tarefa",
+  taskId: "a tarefa",
+  tag_ids: "as etiquetas",
+  tagIds: "as etiquetas",
+  user_id: "o colaborador",
+  userId: "o colaborador",
+};
+
 export function EditHistory({ e }: { e: TimeEntry }) {
   const users = useStore((s) => s.users);
   const clients = useStore((s) => s.clients);
   const tasks = useStore((s) => s.tasks);
+  const tags = useStore((s) => s.tags);
   if (!e.edits.length) return null;
   const show = (field: string, v: string) => {
     if (!v) return "—";
     if (field === "start" || field === "end") return format(parseISO(v), "dd/MM HH:mm");
+    if (field === "tag_ids" || field === "tagIds") {
+      // stored as "{id,id}" (database) or "id,id" (demo)
+      const ids = v.replace(/[{}"]/g, "").split(",").filter(Boolean);
+      return ids.map((id) => tags.find((t) => t.id === id)?.name ?? id).join(", ") || "—";
+    }
     if (field === "user_id" || field === "userId") return users.find((u) => u.id === v)?.name ?? v;
     if (field === "client_id" || field === "clientId")
       return clients.find((c) => c.id === v)?.name ?? v;
@@ -157,7 +179,8 @@ export function EditHistory({ e }: { e: TimeEntry }) {
           <div className="label">Histórico de alterações</div>
           {e.edits.map((x, i) => (
             <div key={i} className="rounded-lg bg-surface p-2">
-              <b>{users.find((u) => u.id === x.byId)?.name}</b> alterou <i>{x.field}</i>
+              <b>{users.find((u) => u.id === x.byId)?.name}</b> alterou{" "}
+              {FIELD_LABELS[x.field] ?? x.field}
               <div className="text-ink-3">{format(parseISO(x.at), "dd/MM HH:mm")}</div>
               <div className="mt-1 tnum">
                 <span className="text-danger line-through">{show(x.field, x.before)}</span> →{" "}
@@ -283,7 +306,7 @@ function EntryRow({ e }: { e: TimeEntry }) {
             title="Continuar este registro"
             aria-label="Continuar"
             onClick={() =>
-              s.startTimer({
+              requestStart({
                 description: e.description,
                 clientId: e.clientId,
                 taskId: e.taskId,
@@ -334,60 +357,101 @@ function EntryRow({ e }: { e: TimeEntry }) {
 function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const me = useMe();
   const addEntry = useStore((s) => s.addEntry);
-  const [desc, setDesc] = useState("");
   const tasks = useStore((s) => s.tasks);
+  const [desc, setDesc] = useState("");
   const [clientId, setClientId] = useState<string | null>(null);
   const [taskId, setTaskId] = useState<string | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [from, setFrom] = useState("09:00");
   const [to, setTo] = useState("10:00");
+  const [tried, setTried] = useState(false);
   const isAdmin = me.role === "admin";
-  const valid = from < to && (isAdmin || date === format(new Date(), "yyyy-MM-dd"));
+  const today = format(new Date(), "yyyy-MM-dd");
 
+  // every rule has a message next to its field; the button stays clickable and explains what is missing
+  const errors = {
+    desc: !desc.trim() && !taskId ? "Escreva o que foi feito ou escolha uma tarefa." : null,
+    tags: !tagIds.length ? "Escolha pelo menos uma etiqueta." : null,
+    date: !date
+      ? "Informe a data."
+      : !isAdmin && date !== today
+        ? "Membros lançam horas apenas no dia atual."
+        : date > today
+          ? "A data não pode ser futura."
+          : null,
+    time: from >= to ? "O horário de fim precisa ser depois do início." : null,
+  };
+  const hasErrors = Object.values(errors).some(Boolean);
+  const show = (k: keyof typeof errors) => (tried ? errors[k] : null);
+
+  const reset = () => {
+    setDesc("");
+    setClientId(null);
+    setTaskId(null);
+    setTagIds([]);
+    setTried(false);
+  };
   const save = () => {
+    setTried(true);
+    if (hasErrors) return;
     const base = startOfDay(parseISO(date)).toISOString();
     addEntry({
-      description: desc.trim() || tasks.find((t) => t.id === taskId)?.name || "Sem descrição",
+      description: desc.trim() || tasks.find((t) => t.id === taskId)?.name || "",
       clientId,
       taskId,
       tagIds,
       start: withTime(base, from),
       end: withTime(base, to),
     });
+    reset();
     onClose();
-    setDesc("");
   };
+  const Err = ({ k }: { k: keyof typeof errors }) =>
+    show(k) ? (
+      <p className="mt-1 text-[12px] text-danger" role="alert">
+        {show(k)}
+      </p>
+    ) : null;
 
   return (
     <Modal open={open} onClose={onClose} title="Adicionar horas manualmente">
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-raised px-1">
-          <ActivityInput
-            className="basis-full"
-            description={desc}
-            taskId={taskId}
-            onDescription={(text) => {
-              setDesc(text);
-              const linked = tasks.find((t) => t.id === taskId);
-              if (linked && text !== linked.name) setTaskId(null);
-            }}
-            onPick={({ description, task, clientId: cid, tagIds: tg }) => {
-              setDesc(description);
-              setTaskId(task?.id ?? null);
-              setClientId(cid);
-              setTagIds((cur) => [...new Set([...cur, ...tg])]);
-            }}
-          />
-          <ClientPicker
-            value={clientId}
-            onChange={(id) => {
-              setClientId(id);
-              const linked = tasks.find((t) => t.id === taskId);
-              if (linked && linked.clientId !== id) setTaskId(null);
-            }}
-          />
-          <TagPicker value={tagIds} onChange={setTagIds} />
+        <div>
+          <div
+            className={cn(
+              "flex flex-wrap items-center gap-1 rounded-lg border bg-raised px-1",
+              show("desc") || show("tags") ? "border-danger/60" : "border-line",
+            )}
+          >
+            <ActivityInput
+              className="basis-full"
+              description={desc}
+              taskId={taskId}
+              onDescription={(text) => {
+                setDesc(text);
+                const linked = tasks.find((t) => t.id === taskId);
+                if (linked && text !== linked.name) setTaskId(null);
+              }}
+              onPick={({ description, task, clientId: cid, tagIds: tg }) => {
+                setDesc(description);
+                setTaskId(task?.id ?? null);
+                setClientId(cid);
+                setTagIds((cur) => [...new Set([...cur, ...tg])]);
+              }}
+            />
+            <ClientPicker
+              value={clientId}
+              onChange={(id) => {
+                setClientId(id);
+                const linked = tasks.find((t) => t.id === taskId);
+                if (linked && linked.clientId !== id) setTaskId(null);
+              }}
+            />
+            <TagPicker value={tagIds} onChange={setTagIds} invalid={!!show("tags")} />
+          </div>
+          <Err k="desc" />
+          <Err k="tags" />
         </div>
         <div className="grid grid-cols-3 gap-3">
           <label className="space-y-1.5">
@@ -395,32 +459,45 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
             <input
               type="date"
               value={date}
-              max={format(new Date(), "yyyy-MM-dd")}
-              min={isAdmin ? undefined : format(new Date(), "yyyy-MM-dd")}
+              max={today}
+              min={isAdmin ? undefined : today}
               onChange={(e) => setDate(e.target.value)}
-              className="input"
+              className={cn("input", show("date") && "border-danger")}
             />
           </label>
           <label className="space-y-1.5">
             <span className="label">Início</span>
-            <TimeField value={from} onCommit={setFrom} className="input w-full text-left" />
+            <TimeField
+              value={from}
+              onCommit={setFrom}
+              className={cn("input w-full text-left", show("time") && "border-danger")}
+            />
           </label>
           <label className="space-y-1.5">
             <span className="label">Fim</span>
-            <TimeField value={to} onCommit={setTo} className="input w-full text-left" />
+            <TimeField
+              value={to}
+              onCommit={setTo}
+              className={cn("input w-full text-left", show("time") && "border-danger")}
+            />
           </label>
         </div>
+        <Err k="date" />
+        <Err k="time" />
         {!isAdmin && (
           <p className="flex items-center gap-2 text-[12.5px] text-ink-3">
             <Lock className="h-3.5 w-3.5" />
             Membros lançam e editam horas apenas no dia atual.
           </p>
         )}
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center justify-end gap-2">
+          {tried && hasErrors && (
+            <span className="mr-auto text-[12.5px] text-danger">Corrija os campos destacados.</span>
+          )}
           <button className="btn-ghost" onClick={onClose}>
             Cancelar
           </button>
-          <button className="btn-primary" onClick={save} disabled={!valid}>
+          <button className="btn-primary" onClick={save}>
             Salvar registro
           </button>
         </div>

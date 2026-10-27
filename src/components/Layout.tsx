@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
 import { TaskDrawer } from "./TaskDrawer";
+import { TimerFlowDialogs } from "./TimerFlow";
 import { NewClientModal } from "./NewClientModal";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -501,6 +502,7 @@ export function Layout() {
         </main>
       </div>
       <TaskDrawer />
+      <TimerFlowDialogs />
     </div>
   );
 }

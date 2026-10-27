@@ -17,6 +17,7 @@ import type { Client, Task } from "@/lib/types";
 import { chipStyle, cn, fmtClock } from "@/lib/utils";
 import { taskPath } from "@/lib/tasks";
 import { Popover, useClickOutside, useNow } from "@/components/common";
+import { requestStart, requestStop } from "./TimerFlow";
 
 /** accent- and case-insensitive text for searching ("reuniao" finds "Reunião") */
 export const norm = (s: string) =>
@@ -145,12 +146,20 @@ export function ClientPicker({
   );
 }
 
+/**
+ * Tag selector that shows the chosen tags by name (tags are required to start the timer).
+ * `compact` keeps the icon-only look for dense rows.
+ */
 export function TagPicker({
   value,
   onChange,
+  compact = false,
+  invalid = false,
 }: {
   value: string[];
   onChange: (ids: string[]) => void;
+  compact?: boolean;
+  invalid?: boolean;
 }) {
   const tags = useStore((s) => s.tags);
   const active = tags.filter((t) => value.includes(t.id));
@@ -158,13 +167,42 @@ export function TagPicker({
     <Popover
       align="right"
       trigger={
-        <button
-          className={cn("icon-btn h-9 w-auto gap-1 px-2", active.length && "text-brand")}
-          aria-label="Etiquetas"
-        >
-          <TagIcon className="h-4 w-4" />
-          {active.length > 0 && <span className="text-[12px] font-medium">{active.length}</span>}
-        </button>
+        compact ? (
+          <button
+            className={cn("icon-btn h-9 w-auto gap-1 px-2", active.length && "text-brand")}
+            aria-label="Etiquetas"
+          >
+            <TagIcon className="h-4 w-4" />
+            {active.length > 0 && <span className="text-[12px] font-medium">{active.length}</span>}
+          </button>
+        ) : (
+          <button
+            className={cn(
+              "inline-flex h-9 max-w-[260px] items-center gap-1.5 rounded-lg px-2 text-[13px] hover:bg-hover",
+              invalid && !active.length && "text-danger ring-1 ring-danger/50",
+              !invalid && !active.length && "text-brand",
+            )}
+            aria-label="Etiquetas"
+            title="Etiquetas (obrigatório)"
+          >
+            <TagIcon className="h-4 w-4 shrink-0" />
+            {active.length ? (
+              <span className="flex min-w-0 gap-1 overflow-hidden">
+                {active.map((t) => (
+                  <span
+                    key={t.id}
+                    className="chip h-6 shrink-0 text-[11.5px]"
+                    style={chipStyle(t.color)}
+                  >
+                    {t.name}
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <span className="font-medium">Etiqueta *</span>
+            )}
+          </button>
+        )
       }
     >
       {() => (
@@ -510,8 +548,6 @@ export function TimerBar() {
   const running = useRunning();
   const tasks = useStore((s) => s.tasks);
   const clients = useStore((s) => s.clients);
-  const startTimer = useStore((s) => s.startTimer);
-  const stopTimer = useStore((s) => s.stopTimer);
   const now = useNow();
   const [desc, setDesc] = useState("");
   const [clientId, setClientId] = useState<string | null>(null);
@@ -520,7 +556,8 @@ export function TimerBar() {
 
   const start = () => {
     const t = tasks.find((x) => x.id === taskId);
-    startTimer({
+    // tags are required and a "Pendente" task may switch to "Em andamento" — handled by the flow
+    requestStart({
       description: desc.trim() || t?.name || "Sem descrição",
       clientId,
       taskId,
@@ -554,7 +591,7 @@ export function TimerBar() {
           {fmtClock(differenceInSeconds(now, parseISO(running.start)))}
         </span>
         <button
-          onClick={stopTimer}
+          onClick={requestStop}
           className="btn h-10 bg-danger px-5 text-white hover:brightness-110"
         >
           <Square className="h-4 w-4 fill-current" />
@@ -607,7 +644,6 @@ export function TimerBar() {
 /** Compact running-timer indicator for the top bar. */
 export function TimerChip() {
   const running = useRunning();
-  const stopTimer = useStore((s) => s.stopTimer);
   const now = useNow();
   if (!running) {
     return (
@@ -627,7 +663,7 @@ export function TimerChip() {
         {fmtClock(differenceInSeconds(now, parseISO(running.start)))}
       </span>
       <button
-        onClick={stopTimer}
+        onClick={requestStop}
         className="grid h-7 w-7 place-items-center rounded-md bg-danger text-white hover:brightness-110"
         aria-label="Parar timer"
       >
