@@ -57,6 +57,7 @@ src/
 - **Visões salvas** com "Ordem manual (arrastar)": a ordem pertence à visão e não altera as tarefas. Com ordenação automática, é ela que define a posição.
 - **Edição de horas**: membro edita os próprios registros só no mesmo dia; depois disso apenas admin, com histórico (quem, quando, antes → depois).
 - **Estimado × trabalhado** na tarefa, na seção e nos relatórios.
+- **Horas sem decimais**: estimativas, colunas, totais e relatórios em horas e minutos ("1 h 30 min"); a estimativa é informada em horas + minutos. Timer e apontamentos ficam em `00:00:00`, com os segundos preservados — editar só a descrição nunca muda a duração.
 - Perfis **Administrador** e **Membro**. No modo demonstração, o seletor "Entrar como" no avatar troca de perfil.
 
 ## Backend (Supabase)
