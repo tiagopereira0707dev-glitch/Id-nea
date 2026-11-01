@@ -177,7 +177,7 @@ function CapacityBar({
       </div>
       <span className="text-right tnum">
         <b>{fmtHM(value)}</b>
-        <span className="text-ink-3"> / {capacity}h</span>
+        <span className="text-ink-3"> / {fmtHM(capacity)}</span>
       </span>
     </div>
   );
@@ -358,7 +358,7 @@ export default function Dashboard() {
             <div>
               <h2 className="text-[16px] font-semibold">Suas horas</h2>
               <p className="text-[12.5px] text-ink-3 tnum">
-                Total {fmtHM(periodHours)} de {mine.period.capacity}h ·{" "}
+                Total {fmtHM(periodHours)} de {fmtHM(mine.period.capacity)} ·{" "}
                 <Link to="/horas" className="text-brand hover:underline">
                   ver registros
                 </Link>
@@ -547,7 +547,7 @@ export default function Dashboard() {
               <h2 className="text-[16px] font-semibold">Capacidade da equipe</h2>
               <p className="text-[12.5px] text-ink-3">
                 Planejado = horas estimadas das tarefas com data de trabalho no período · capacidade
-                de {tp.capacity}h
+                de {fmtHM(tp.capacity)}
               </p>
             </div>
             {teamPeriod.switcher}

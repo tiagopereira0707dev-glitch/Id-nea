@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
-import { chipStyle, cn, dayLabel, fmtDec, isOverdue } from "@/lib/utils";
+import { chipStyle, cn, dayLabel, fmtHM, isOverdue } from "@/lib/utils";
 import { Popover, StatusSelect, UrgentTag } from "./common";
 import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
 import { HoursInput } from "./HoursInput";
@@ -44,8 +44,8 @@ const COLUMN_DEFS: Record<ColumnId, { label: string; width: number; align?: "rig
   assignee: { label: "Responsável", width: 160 },
   tema: { label: "Tema", width: 200 },
   tags: { label: "Etiquetas", width: 150 },
-  estimate: { label: "Horas", width: 80, align: "right" },
-  worked: { label: "Trabalhado", width: 96, align: "right" },
+  estimate: { label: "Horas", width: 104, align: "right" },
+  worked: { label: "Trabalhado", width: 112, align: "right" },
 };
 
 const NAME_MIN = 220;
@@ -376,10 +376,10 @@ function Cell({
       if (rolledEstimate !== undefined)
         return (
           <span
-            className="w-full px-1 text-right text-[13px] tnum"
+            className="w-full truncate whitespace-nowrap px-1 text-right text-[13px] tnum"
             title="Soma das etapas e da coordenação"
           >
-            {fmtDec(rolledEstimate)}
+            {fmtHM(rolledEstimate)}
           </span>
         );
       return (
@@ -394,12 +394,12 @@ function Cell({
       return (
         <span
           className={cn(
-            "w-full px-1 text-right tnum text-[13px]",
+            "w-full truncate whitespace-nowrap px-1 text-right tnum text-[13px]",
             over ? "font-medium text-warn" : worked ? "text-ink" : "text-ink-3",
           )}
           title={over ? "Acima da estimativa" : undefined}
         >
-          {worked ? fmtDec(worked) : "—"}
+          {worked ? fmtHM(worked) : "—"}
         </span>
       );
     }
@@ -815,17 +815,19 @@ function Group({
             {cols.map((c, i) => (
               <div key={c} className="px-2.5 text-right">
                 {c === "estimate" ? (
-                  <span className="font-semibold tnum">{fmtDec(totals.estimate)}</span>
+                  <span className="whitespace-nowrap font-semibold tnum">
+                    {fmtHM(totals.estimate)}
+                  </span>
                 ) : c === "worked" ? (
                   <span
                     className={cn(
-                      "font-semibold tnum",
+                      "whitespace-nowrap font-semibold tnum",
                       totals.estimate > 0 && totals.worked > totals.estimate
                         ? "text-warn"
                         : "text-ink-2",
                     )}
                   >
-                    {fmtDec(totals.worked)}
+                    {fmtHM(totals.worked)}
                   </span>
                 ) : i === totLabelIdx - 1 ? (
                   <span

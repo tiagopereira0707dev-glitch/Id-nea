@@ -30,8 +30,8 @@ export function BarChart({
             className="absolute inset-x-0 border-t border-line/60"
             style={{ bottom: `${(t / nice) * 100}%` }}
           >
-            <span className="absolute -left-8 -translate-y-1/2 text-[11px] text-ink-3 tnum w-6 text-right">
-              {t}h
+            <span className="absolute -left-9 -translate-y-1/2 whitespace-nowrap text-[11px] text-ink-3 tnum w-7 text-right">
+              {t} h
             </span>
           </div>
         ))}
@@ -41,7 +41,7 @@ export function BarChart({
             style={{ bottom: `${(target / nice) * 100}%` }}
           >
             <span className="absolute right-0 -translate-y-full pb-0.5 text-[11px] text-ink-3">
-              meta {target}h
+              meta {fmtHM(target)}
             </span>
           </div>
         )}

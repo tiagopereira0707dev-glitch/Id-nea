@@ -10,7 +10,7 @@ import {
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useMe, useStore } from "@/store/useStore";
-import { cn, entryHours, fmtDec, fmtHM } from "@/lib/utils";
+import { cn, entryHours, entrySeconds, fmtClock, fmtHM } from "@/lib/utils";
 import { PageHeader, Popover, Segmented } from "@/components/common";
 import { BarChart, HBarList, type HBarRow } from "@/components/Charts";
 import type { Cell } from "@/lib/export";
@@ -121,14 +121,13 @@ export default function Reports() {
   const tableData = (): { head: string[]; body: Cell[][]; foot: Cell[] } => {
     if (mode === "resumido") {
       return {
-        head: [groupLabel, "Horas (decimal)", "Horas", "%"],
+        head: [groupLabel, "Horas", "%"],
         body: groups.map((g) => [
           g.label,
-          Number(g.value.toFixed(2)),
           fmtHM(g.value),
           `${Math.round((g.value / (total || 1)) * 100)}%`,
         ]),
-        foot: ["Total", Number(total.toFixed(2)), fmtHM(total), "100%"],
+        foot: ["Total", fmtHM(total), "100%"],
       };
     }
     return {
@@ -141,7 +140,7 @@ export default function Reports() {
         "Etiquetas",
         "Início",
         "Fim",
-        "Horas",
+        "Duração",
       ],
       body: rows.map((e) => {
         const t = s.tasks.find((x) => x.id === e.taskId);
@@ -155,12 +154,22 @@ export default function Reports() {
             .map((id) => s.tags.find((t) => t.id === id)?.name)
             .filter(Boolean)
             .join(", "),
-          format(parseISO(e.start), "HH:mm"),
-          format(parseISO(e.end!), "HH:mm"),
-          Number(entryHours(e).toFixed(2)),
+          format(parseISO(e.start), "HH:mm:ss"),
+          format(parseISO(e.end!), "HH:mm:ss"),
+          fmtClock(entrySeconds(e)),
         ];
       }),
-      foot: ["Total", "", "", "", "", "", "", "", Number(total.toFixed(2))],
+      foot: [
+        "Total",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+        fmtClock(rows.reduce((a, e) => a + entrySeconds(e), 0)),
+      ],
     };
   };
 
@@ -268,7 +277,6 @@ export default function Reports() {
         <div className="ml-auto flex items-baseline gap-2 pr-2">
           <span className="text-[12.5px] text-ink-3">Total</span>
           <span className="font-display text-[22px] font-semibold tnum">{fmtHM(total)}</span>
-          <span className="text-[12.5px] text-ink-3 tnum">({fmtDec(total)} h)</span>
         </div>
       </div>
 
@@ -434,9 +442,12 @@ export default function Reports() {
                           .join(", ") || "—"}
                       </td>
                       <td className="px-4 tnum whitespace-nowrap text-ink-2">
-                        {format(parseISO(e.start), "HH:mm")} – {format(parseISO(e.end!), "HH:mm")}
+                        {format(parseISO(e.start), "HH:mm:ss")} –{" "}
+                        {format(parseISO(e.end!), "HH:mm:ss")}
                       </td>
-                      <td className="px-4 text-right tnum font-medium">{fmtDec(entryHours(e))}</td>
+                      <td className="px-4 text-right tnum font-medium">
+                        {fmtClock(entrySeconds(e))}
+                      </td>
                     </tr>
                   );
                 })}
@@ -453,7 +464,9 @@ export default function Reports() {
                   <td className="px-4 py-3" colSpan={6}>
                     Total ({rows.length} registros)
                   </td>
-                  <td className="px-4 text-right tnum">{fmtDec(total)}</td>
+                  <td className="px-4 text-right tnum">
+                    {fmtClock(rows.reduce((a, e) => a + entrySeconds(e), 0))}
+                  </td>
                 </tr>
               </tfoot>
             </table>

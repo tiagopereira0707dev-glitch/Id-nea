@@ -24,7 +24,7 @@ import {
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useMe, useRunning, useStore } from "@/store/useStore";
-import { cn, entryHours, fmtDec, fmtHM } from "@/lib/utils";
+import { cn, entryHours, entrySeconds, fmtClock, fmtHM } from "@/lib/utils";
 import { rollup, taskPath } from "@/lib/tasks";
 import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
 import type { Task } from "@/lib/types";
@@ -302,7 +302,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 className="input h-8"
               />
             </Field>
-            <Field label="Estimativa (h)" icon={<Clock3 className="h-3.5 w-3.5" />}>
+            <Field label="Estimativa" icon={<Clock3 className="h-3.5 w-3.5" />}>
               <HoursInput
                 value={task.estimateHours}
                 onChange={(v) => up({ estimateHours: v })}
@@ -554,7 +554,11 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                       {formatDistanceToNow(parseISO(e.start), { locale: ptBR, addSuffix: true })}
                     </span>
                     <span className="tnum font-medium w-14 text-right">
-                      {e.end ? fmtDec(entryHours(e)) : <span className="text-danger">ativo</span>}
+                      {e.end ? (
+                        fmtClock(entrySeconds(e))
+                      ) : (
+                        <span className="text-danger">ativo</span>
+                      )}
                     </span>
                   </div>
                 ))}
@@ -680,7 +684,7 @@ function StepRow({
         className="w-[86px] text-right text-[12px] text-ink-3 tnum"
         title="Trabalhado / estimado"
       >
-        {fmtDec(worked)} / {fmtDec(step.estimateHours)} h
+        {fmtHM(worked)} / {fmtHM(step.estimateHours)}
       </span>
       <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <button
