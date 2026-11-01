@@ -28,10 +28,6 @@ export const initials = (name: string) =>
     .map((s) => s[0]!.toUpperCase())
     .join("");
 
-/** 1.5 -> "1,50" (Asana-style decimal hours) */
-export const fmtDec = (h: number) =>
-  h.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
 /** seconds -> "01:05:09" */
 export const fmtClock = (secs: number) => {
   // round away float noise first (20399.9999 s must read 05:40:00, not 05:39:59)
@@ -42,17 +38,24 @@ export const fmtClock = (secs: number) => {
   return [h, m, r].map((x) => String(x).padStart(2, "0")).join(":");
 };
 
-/** hours -> "3h 20m" */
+/** hours -> "1 h 30 min", "30 min", "1 h" (no decimal hours anywhere) */
 export const fmtHM = (hours: number) => {
-  const mins = Math.round(hours * 60);
+  const sign = hours < 0 ? "−" : "";
+  const mins = Math.round(Math.abs(hours) * 60);
+  if (!mins) return hours ? `${sign}< 1 min` : "0 min";
   const h = Math.floor(mins / 60),
     m = mins % 60;
-  if (!h) return `${m}m`;
-  return m ? `${h}h ${String(m).padStart(2, "0")}m` : `${h}h`;
+  if (!h) return `${sign}${m} min`;
+  return m ? `${sign}${h} h ${m} min` : `${sign}${h} h`;
 };
 
-export const entrySeconds = (e: TimeEntry, now = new Date()) =>
-  differenceInSeconds(e.end ? parseISO(e.end) : now, parseISO(e.start));
+export const entrySeconds = (e: TimeEntry, now = new Date()) => {
+  if (e.end) return differenceInSeconds(parseISO(e.end), parseISO(e.start));
+  // `now` comes from a ticking clock and can be older than a timer started a moment ago;
+  // a running entry is never negative, or starting it would pull the totals back
+  const at = Math.max(now.getTime(), Date.now());
+  return Math.max(0, differenceInSeconds(at, parseISO(e.start)));
+};
 
 export const entryHours = (e: TimeEntry, now = new Date()) => entrySeconds(e, now) / 3600;
 

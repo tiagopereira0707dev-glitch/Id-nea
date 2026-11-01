@@ -26,7 +26,7 @@ import {
   startOfWeek,
 } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { useMe, useStore } from "@/store/useStore";
+import { useMe, useRunning, useStore } from "@/store/useStore";
 import type { TimeEntry } from "@/lib/types";
 import {
   canEditEntry,
@@ -47,13 +47,13 @@ import {
 } from "@/components/TimerBar";
 import { taskPath } from "@/lib/tasks";
 import { requestStart } from "@/components/TimerFlow";
-import { hhmm, TimeField, withTime } from "@/components/TimeField";
+import { hms, TimeField, withTime } from "@/components/TimeField";
 
 /** Clockify-style columns: every field keeps its position, even when empty. */
 export const ENTRY_COLS =
-  "md:grid-cols-[minmax(170px,1.4fr)_minmax(150px,1.1fr)_minmax(130px,0.9fr)_minmax(104px,0.8fr)_120px_92px_72px]";
+  "md:grid-cols-[minmax(170px,1.4fr)_minmax(150px,1.1fr)_minmax(130px,0.9fr)_minmax(104px,0.8fr)_156px_92px_72px]";
 /** below this width the day blocks scroll sideways together, so columns stay aligned */
-const TABLE_MIN = "md:min-w-[900px]";
+const TABLE_MIN = "md:min-w-[940px]";
 
 function EntryHeader() {
   return (
@@ -274,16 +274,13 @@ function EntryRow({ e }: { e: TimeEntry }) {
       <div className="flex items-center gap-1 text-[13px] text-ink-2 tnum">
         {editable && !running ? (
           <>
-            <TimeField
-              value={hhmm(e.start)}
-              onCommit={(v) => up({ start: withTime(e.start, v) })}
-            />
+            <TimeField value={hms(e.start)} onCommit={(v) => up({ start: withTime(e.start, v) })} />
             <span>–</span>
-            <TimeField value={hhmm(e.end!)} onCommit={(v) => up({ end: withTime(e.end!, v) })} />
+            <TimeField value={hms(e.end!)} onCommit={(v) => up({ end: withTime(e.end!, v) })} />
           </>
         ) : (
           <span className="px-1">
-            {hhmm(e.start)} – {running ? "agora" : hhmm(e.end!)}
+            {hms(e.start)} – {running ? "agora" : hms(e.end!)}
           </span>
         )}
       </div>
@@ -363,8 +360,8 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [taskId, setTaskId] = useState<string | null>(null);
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [date, setDate] = useState(format(new Date(), "yyyy-MM-dd"));
-  const [from, setFrom] = useState("09:00");
-  const [to, setTo] = useState("10:00");
+  const [from, setFrom] = useState("09:00:00");
+  const [to, setTo] = useState("10:00:00");
   const [tried, setTried] = useState(false);
   const isAdmin = me.role === "admin";
   const today = format(new Date(), "yyyy-MM-dd");
@@ -617,7 +614,9 @@ function WeekGrid({ entries }: { entries: TimeEntry[] }) {
 export default function Timesheet() {
   const me = useMe();
   const s = useStore();
-  const now = useNow(30000);
+  // day and week totals count the running timer second by second
+  const running = useRunning();
+  const now = useNow(running ? 1000 : 30000);
   const [view, setView] = useState<"lista" | "semana">("lista");
   const [userFilter, setUserFilter] = useState<string>(me.id);
   const [manual, setManual] = useState(false);

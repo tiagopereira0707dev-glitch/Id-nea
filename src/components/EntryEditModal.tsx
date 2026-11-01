@@ -5,7 +5,7 @@ import type { TimeEntry } from "@/lib/types";
 import { fmtClock } from "@/lib/utils";
 import { Modal } from "./common";
 import { ClientPicker, TagPicker, TaskPicker } from "./TimerBar";
-import { hhmm, TimeField, withTime } from "./TimeField";
+import { hms, TimeField, withTime } from "./TimeField";
 
 /**
  * Full edit of a time entry (used by admins from the detailed report):
@@ -29,18 +29,23 @@ export function EntryEditModal({
     setDraft(entry);
     if (entry) {
       setDate(format(parseISO(entry.start), "yyyy-MM-dd"));
-      setFrom(hhmm(entry.start));
-      setTo(entry.end ? hhmm(entry.end) : hhmm(new Date().toISOString()));
+      setFrom(hms(entry.start));
+      setTo(entry.end ? hms(entry.end) : hms(new Date().toISOString()));
     }
   }, [entry]);
 
   if (!entry || !draft) return null;
 
+  // a field the user did not change keeps the original instant (seconds included), so editing
+  // only the description never changes the duration
+  const sameDay = !date || date === format(parseISO(entry.start), "yyyy-MM-dd");
   const base = startOfDay(
     parseISO(date || format(parseISO(entry.start), "yyyy-MM-dd")),
   ).toISOString();
-  const start = withTime(base, from);
-  const end = withTime(base, to);
+  const at = (original: string, time: string) =>
+    sameDay ? withTime(original, time) : withTime(base, time);
+  const start = at(entry.start, from);
+  const end = entry.end ? at(entry.end, to) : withTime(base, to);
   const seconds = (parseISO(end).getTime() - parseISO(start).getTime()) / 1000;
   const valid = seconds > 0;
 
