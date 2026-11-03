@@ -11,10 +11,10 @@ import {
   Tag as TagIcon,
   X,
 } from "lucide-react";
-import { differenceInSeconds, format, parseISO } from "date-fns";
+import { format } from "date-fns";
 import { useMe, useRunning, useStore } from "@/store/useStore";
 import type { Client, Task } from "@/lib/types";
-import { chipStyle, cn, fmtClock } from "@/lib/utils";
+import { chipStyle, cn, entrySeconds, fmtClock } from "@/lib/utils";
 import { taskPath } from "@/lib/tasks";
 import { Popover, useClickOutside, useNow } from "@/components/common";
 import { requestStart, requestStop } from "./TimerFlow";
@@ -588,7 +588,7 @@ export function TimerBar() {
           </div>
         </div>
         <span className="px-2 font-display text-[22px] font-semibold tracking-tight tnum">
-          {fmtClock(differenceInSeconds(now, parseISO(running.start)))}
+          {fmtClock(entrySeconds(running, now))}
         </span>
         <button
           onClick={requestStop}
@@ -660,7 +660,7 @@ export function TimerChip() {
         {running.description}
       </span>
       <span className="font-display text-[14px] font-semibold tnum">
-        {fmtClock(differenceInSeconds(now, parseISO(running.start)))}
+        {fmtClock(entrySeconds(running, now))}
       </span>
       <button
         onClick={requestStop}

@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { differenceInSeconds, parseISO } from "date-fns";
 import { Check, MessageSquarePlus, Play, Square, Tag as TagIcon } from "lucide-react";
 import { useRunning, useStore } from "@/store/useStore";
 import type { TimeEntry } from "@/lib/types";
-import { cn, fmtClock } from "@/lib/utils";
+import { cn, entrySeconds, fmtClock } from "@/lib/utils";
 import { taskPath } from "@/lib/tasks";
 import { Modal, useNow } from "./common";
 import { RichTextEditor } from "./RichText";
@@ -185,7 +184,7 @@ function StopDialog() {
           </div>
           <span className="flex items-center gap-2 font-display text-[20px] font-semibold tnum">
             <span className="h-2 w-2 rounded-full bg-danger animate-pulse2" />
-            {fmtClock(differenceInSeconds(now, parseISO(running.start)))}
+            {fmtClock(entrySeconds(running, now))}
           </span>
         </div>
         <div className="space-y-1.5">

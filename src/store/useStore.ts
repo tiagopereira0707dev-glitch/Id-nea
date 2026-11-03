@@ -131,6 +131,8 @@ interface State {
 }
 
 const now = () => new Date().toISOString();
+/** timer start/stop on a whole second, matching the times shown in the records */
+const nowSec = () => new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
 const MAX_DEMO_FILE = 2 * 1024 * 1024;
 
 const demoData = () => ({
@@ -577,7 +579,7 @@ export const useStore = create<State>()(
             id: uid(),
             userId: get().currentUserId,
             ...e,
-            start: now(),
+            start: nowSec(),
             end: null,
             edits: [],
           };
@@ -592,7 +594,7 @@ export const useStore = create<State>()(
           push(() => remote.startEntry(entry));
         },
         stopTimer: () => {
-          const at = now();
+          const at = nowSec();
           const userId = get().currentUserId;
           set((s) => ({
             entries: s.entries.map((x) => (x.userId === userId && !x.end ? { ...x, end: at } : x)),

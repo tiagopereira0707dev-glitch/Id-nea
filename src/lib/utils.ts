@@ -1,7 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 import {
-  differenceInSeconds,
   format,
   isSameDay,
   isToday,
@@ -49,12 +48,19 @@ export const fmtHM = (hours: number) => {
   return m ? `${sign}${h} h ${m} min` : `${sign}${h} h`;
 };
 
+/** whole seconds since epoch — the times on screen show whole seconds, so durations use them too */
+const wholeSec = (ms: number) => Math.floor(ms / 1000);
+
+/**
+ * Duration of an entry in whole seconds, always equal to "end − start" as displayed
+ * (09:15:46 → 09:16:18 = 32 s, whatever the milliseconds were).
+ */
 export const entrySeconds = (e: TimeEntry, now = new Date()) => {
-  if (e.end) return differenceInSeconds(parseISO(e.end), parseISO(e.start));
+  const start = wholeSec(parseISO(e.start).getTime());
+  if (e.end) return wholeSec(parseISO(e.end).getTime()) - start;
   // `now` comes from a ticking clock and can be older than a timer started a moment ago;
   // a running entry is never negative, or starting it would pull the totals back
-  const at = Math.max(now.getTime(), Date.now());
-  return Math.max(0, differenceInSeconds(at, parseISO(e.start)));
+  return Math.max(0, wholeSec(Math.max(now.getTime(), Date.now())) - start);
 };
 
 export const entryHours = (e: TimeEntry, now = new Date()) => entrySeconds(e, now) / 3600;
