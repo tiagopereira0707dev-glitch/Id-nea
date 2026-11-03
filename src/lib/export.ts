@@ -1,7 +1,12 @@
 // Report exports. CSV/XLSX/PDF all come from the same rows so the numbers always match.
 import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { applyPlugin, type UserOptions } from "jspdf-autotable";
+
+// the default export of jspdf-autotable is not a function in every bundle (it failed in the
+// published build); registering the plugin on jsPDF works the same everywhere
+applyPlugin(jsPDF);
+type DocWithTable = jsPDF & { autoTable: (options: UserOptions) => void };
 
 export type Cell = string | number;
 
@@ -51,7 +56,7 @@ export function exportPDF(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.text(subtitle, 40, 50);
-  autoTable(doc, {
+  (doc as DocWithTable).autoTable({
     startY: 84,
     head: [head],
     body: rows.map((r) =>
