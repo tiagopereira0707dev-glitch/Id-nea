@@ -3,6 +3,8 @@ import { ArrowLeft, Clock3, KeyRound, LayoutGrid, LogIn, Mail, UserPlus } from "
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { BrandLogo, IdoneaMark } from "@/components/common";
+import painelImg from "@/assets/login/painel.webp";
+import horasImg from "@/assets/login/horas.webp";
 
 type Mode = "entrar" | "cadastrar" | "esqueci";
 
@@ -33,8 +35,8 @@ function BrandPanel() {
           <div className="mt-0.5 text-[11px] tracking-wide text-white/60">Workspace</div>
         </div>
       </div>
-      <div className="relative mt-auto max-w-md space-y-6">
-        <h2 className="font-display text-[34px] font-semibold leading-tight">
+      <div className="relative mt-10 max-w-md space-y-5">
+        <h2 className="font-display text-[30px] font-semibold leading-tight xl:text-[34px]">
           Projetos, prazos e horas da equipe em um só lugar.
         </h2>
         <ul className="space-y-3 text-[14px] text-white/80">
@@ -48,7 +50,25 @@ function BrandPanel() {
           </li>
         </ul>
       </div>
-      <p className="relative mt-10 text-[12px] text-white/40">
+      {/* product screenshots: dashboard behind, time tracking in front */}
+      <div
+        className="relative -mr-10 mt-10 min-h-[220px] flex-1 [mask-image:linear-gradient(to_bottom,black_70%,transparent)]"
+        aria-hidden="true"
+      >
+        <img
+          src={painelImg}
+          alt=""
+          draggable={false}
+          className="absolute left-0 top-0 w-[120%] max-w-none rounded-xl border border-white/15 shadow-2xl shadow-black/40"
+        />
+        <img
+          src={horasImg}
+          alt=""
+          draggable={false}
+          className="absolute left-[22%] top-[30%] w-[72%] max-w-none rounded-lg border border-white/20 shadow-2xl shadow-black/60"
+        />
+      </div>
+      <p className="relative mt-6 text-[12px] text-white/40">
         Idônea Comunicação · acesso restrito à equipe
       </p>
     </div>
