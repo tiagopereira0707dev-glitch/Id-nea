@@ -15,11 +15,12 @@ import {
 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
 import { TemplatesEditor } from "@/components/TemplatesEditor";
+import { Holidays, Team } from "./settings/Team";
 import { isCloud } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, PageHeader, StatusPill, onColor } from "@/components/common";
 
-type Tab = "marca" | "status" | "etiquetas" | "modelos" | "equipe" | "migracao";
+type Tab = "marca" | "status" | "etiquetas" | "modelos" | "equipe" | "feriados" | "migracao";
 
 function ColorInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
@@ -275,117 +276,6 @@ function Tags() {
   );
 }
 
-function Team() {
-  const users = useStore((s) => s.users);
-  const invites = useStore((s) => s.invites);
-  const me = useMe();
-  const { upsertUser, revokeInvite } = useStore.getState();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"admin" | "membro">("membro");
-  return (
-    <div className="card overflow-hidden">
-      <div className="border-b border-line px-5 py-4">
-        <h3 className="text-[15px] font-semibold">Equipe e permissões</h3>
-        <p className="mt-1 text-[13px] text-ink-3">
-          <b>Administrador</b>: gerencia clientes, status, modelos, equipe e pode corrigir horas de
-          qualquer dia. <b>Membro</b>: trabalha nas tarefas e edita as próprias horas apenas no
-          mesmo dia.
-        </p>
-      </div>
-      {users.map((u) => (
-        <div
-          key={u.id}
-          className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3"
-        >
-          <Avatar user={u} size={34} />
-          <div className="min-w-0 flex-1">
-            <div className="text-[13.5px] font-medium">
-              {u.name}
-              {u.id === me.id && <span className="text-ink-3 font-normal"> (você)</span>}
-            </div>
-            <div className="text-[12.5px] text-ink-3">{u.email}</div>
-          </div>
-          <select
-            value={u.role}
-            disabled={u.id === me.id}
-            onChange={(e) => upsertUser({ ...u, role: e.target.value as "admin" | "membro" })}
-            className="input h-8 w-40"
-          >
-            <option value="admin">Administrador</option>
-            <option value="membro">Membro</option>
-          </select>
-        </div>
-      ))}
-      {invites.map((i) => (
-        <div
-          key={i.email}
-          className="flex flex-wrap items-center gap-3 border-b border-line px-5 py-3"
-        >
-          <span className="grid h-[34px] w-[34px] place-items-center rounded-full border border-dashed border-ink-3 text-ink-3">
-            <Mail className="h-4 w-4" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[13.5px] font-medium">
-              {i.name}{" "}
-              <span className="chip ml-1 h-5 bg-warn/15 text-[11px] text-warn">
-                convite pendente
-              </span>
-            </div>
-            <div className="text-[12.5px] text-ink-3">
-              {i.email} · {i.role === "admin" ? "Administrador" : "Membro"}
-            </div>
-          </div>
-          <button className="btn-ghost h-8 text-[12.5px]" onClick={() => revokeInvite(i.email)}>
-            Cancelar convite
-          </button>
-        </div>
-      ))}
-      <div className="flex flex-wrap items-center gap-3 px-5 py-4 bg-raised/50">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Nome"
-          className="input h-8 max-w-[220px]"
-        />
-        <input
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="E-mail"
-          type="email"
-          className="input h-8 max-w-[260px]"
-        />
-        <select
-          value={role}
-          onChange={(e) => setRole(e.target.value as "admin" | "membro")}
-          className="input h-8 w-40"
-        >
-          <option value="membro">Membro</option>
-          <option value="admin">Administrador</option>
-        </select>
-        <button
-          className="btn-primary h-8 ml-auto"
-          disabled={!name.trim() || !email.includes("@")}
-          onClick={() => {
-            upsertUser({ name: name.trim(), email: email.trim(), role });
-            setName("");
-            setEmail("");
-          }}
-        >
-          <Plus className="h-4 w-4" />
-          Convidar
-        </button>
-      </div>
-      {isCloud && (
-        <p className="border-t border-line px-5 py-3 text-[12.5px] text-ink-3">
-          A pessoa convidada acessa a plataforma, escolhe “Criar meu acesso” e usa este mesmo
-          e-mail.
-        </p>
-      )}
-    </div>
-  );
-}
-
 function Migration() {
   const resetDemo = useStore((s) => s.resetDemo);
   return (
@@ -473,6 +363,7 @@ export default function Settings() {
     ["etiquetas", "Etiquetas"],
     ["modelos", "Modelos"],
     ["equipe", "Equipe"],
+    ["feriados", "Feriados"],
     ["migracao", "Migração"],
   ];
   return (
@@ -497,6 +388,7 @@ export default function Settings() {
       {tab === "etiquetas" && <Tags />}
       {tab === "modelos" && <TemplatesEditor />}
       {tab === "equipe" && <Team />}
+      {tab === "feriados" && <Holidays />}
       {tab === "migracao" && <Migration />}
     </div>
   );

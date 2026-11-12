@@ -441,7 +441,7 @@ export default function Dashboard() {
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {s.clients
-              .filter((c) => !c.archived && (me.role === "admin" || c.memberIds.includes(me.id)))
+              .filter((c) => !c.archived)
               .map((c) => {
                 const deliveries = s.tasks.filter((t) => t.clientId === c.id && !t.parentId);
                 const done = deliveries.filter((t) => doneIds.has(t.statusId)).length;

@@ -1,16 +1,9 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import {
-  format,
-  isSameDay,
-  isToday,
-  isTomorrow,
-  isYesterday,
-  parseISO,
-  differenceInCalendarDays,
-} from "date-fns";
+import { format, isSameDay, parseISO, differenceInCalendarDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import type { TimeEntry, User } from "./types";
+import { todayISO } from "./recurrence";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -65,14 +58,14 @@ export const entrySeconds = (e: TimeEntry, now = new Date()) => {
 
 export const entryHours = (e: TimeEntry, now = new Date()) => entrySeconds(e, now) / 3600;
 
-/** Asana-style relative day label: "Hoje", "Amanhã", "Segunda-feira", "4 nov" */
+/** Asana-style relative day label on Idônea's calendar: "Hoje", "Amanhã", "Segunda-feira", "4 nov" */
 export const dayLabel = (iso: string | null) => {
   if (!iso) return "";
   const d = parseISO(iso);
-  if (isToday(d)) return "Hoje";
-  if (isTomorrow(d)) return "Amanhã";
-  if (isYesterday(d)) return "Ontem";
-  const diff = differenceInCalendarDays(d, new Date());
+  const diff = differenceInCalendarDays(d, parseISO(todayISO()));
+  if (diff === 0) return "Hoje";
+  if (diff === 1) return "Amanhã";
+  if (diff === -1) return "Ontem";
   if (diff > 0 && diff < 7) {
     const w = format(d, "EEEE", { locale: ptBR });
     return w.charAt(0).toUpperCase() + w.slice(1);
@@ -80,8 +73,14 @@ export const dayLabel = (iso: string | null) => {
   return format(d, "d MMM", { locale: ptBR }).replace(".", "");
 };
 
+/** "Hoje, 14:00" when a time is set, otherwise just the day */
+export const dateTimeLabel = (iso: string | null, time?: string | null) => {
+  const day = dayLabel(iso);
+  return day && time ? `${day}, ${time}` : day;
+};
+
 export const isOverdue = (iso: string | null) =>
-  !!iso && differenceInCalendarDays(parseISO(iso), new Date()) < 0;
+  !!iso && differenceInCalendarDays(parseISO(iso), parseISO(todayISO())) < 0;
 
 /**
  * Edit rule agreed with the client: members may edit their own entries only on the

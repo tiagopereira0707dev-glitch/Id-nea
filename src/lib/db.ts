@@ -6,6 +6,7 @@ import type {
   Attachment,
   Client,
   Comment,
+  Holiday,
   Invite,
   MyPlacement,
   MySection,
@@ -29,6 +30,8 @@ interface ProfileRow {
   role: User["role"];
   color: string;
   active: boolean;
+  removed_at: string | null;
+  guest_client_id: string | null;
 }
 interface ClientRow {
   id: string;
@@ -62,7 +65,10 @@ interface TaskRow {
   tema: string;
   assignee_id: string | null;
   work_date: string | null;
+  work_time: string | null;
   due_date: string | null;
+  due_time: string | null;
+  recurrence: Task["recurrence"];
   status_id: string;
   estimate_hours: number | string;
   urgent: boolean;
@@ -80,6 +86,7 @@ interface AttachmentRow {
   path: string;
   uploaded_by: string;
   created_at: string;
+  guest_visible: boolean | null;
 }
 interface EntryRow {
   id: string;
@@ -125,6 +132,7 @@ interface InviteRow {
   email: string;
   name: string;
   role: User["role"];
+  client_id: string | null;
   created_at: string;
 }
 interface MySectionRow {
@@ -197,6 +205,7 @@ export interface Snapshot {
   myPlacements: MyPlacement[];
   savedViews: SavedView[];
   templates: TaskTemplate[];
+  holidays: Holiday[];
   logo: string | null;
 }
 
@@ -217,7 +226,10 @@ const toTask = (r: TaskRow, files: Attachment[]): Task => ({
   tema: r.tema,
   assigneeId: r.assignee_id,
   workDate: r.work_date,
+  workTime: r.work_time ? r.work_time.slice(0, 5) : null,
   dueDate: r.due_date,
+  dueTime: r.due_time ? r.due_time.slice(0, 5) : null,
+  recurrence: r.recurrence ?? null,
   statusId: r.status_id,
   estimateHours: Number(r.estimate_hours),
   urgent: r.urgent,
@@ -230,10 +242,18 @@ const toTask = (r: TaskRow, files: Attachment[]): Task => ({
 });
 
 export const loaders = {
+  /** everyone, including guests and removed people (their history stays readable) */
   async users() {
-    return (await selectAll<ProfileRow>("profiles", "created_at"))
-      .filter((r) => r.active)
-      .map((r): User => ({ id: r.id, name: r.name, email: r.email, role: r.role, color: r.color }));
+    return (await selectAll<ProfileRow>("profiles", "created_at")).map((r): User => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      role: r.role,
+      color: r.color,
+      active: r.active,
+      removedAt: r.removed_at,
+      guestClientId: r.guest_client_id,
+    }));
   },
   async clients() {
     const [rows, members] = await Promise.all([
@@ -289,6 +309,7 @@ export const loaders = {
           url: f.path,
           uploadedBy: f.uploaded_by,
           createdAt: f.created_at,
+          guestVisible: !!f.guest_visible,
         })),
       ),
     );
@@ -356,6 +377,8 @@ export const loaders = {
       email: r.email,
       name: r.name,
       role: r.role,
+      clientId: r.client_id,
+      createdAt: r.created_at,
     }));
   },
   async mySections() {
@@ -398,6 +421,12 @@ export const loaders = {
       order: r.position,
     }));
   },
+  async holidays() {
+    // tolerant: the app still opens if the 12 Nov migration has not been applied yet
+    const { data, error } = await db().from("holidays").select("*").order("date");
+    if (error) return [];
+    return (data as Holiday[]).map((r) => ({ date: r.date, name: r.name }));
+  },
   async settings() {
     const { data } = await db().from("app_settings").select("logo_url").eq("id", 1).maybeSingle();
     return (data?.logo_url as string | null) ?? null;
@@ -421,6 +450,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
     myPlacements,
     savedViews,
     templates,
+    holidays,
     logo,
   ] = await Promise.all([
     loaders.users(),
@@ -438,6 +468,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
     loaders.myPlacements(),
     loaders.savedViews(),
     loaders.templates(),
+    loaders.holidays(),
     loaders.settings(),
   ]);
   return {
@@ -456,6 +487,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
     myPlacements,
     savedViews,
     templates,
+    holidays,
     logo,
   };
 }
@@ -479,6 +511,7 @@ export const TABLE_TO_SLICE: Record<string, TableName> = {
   my_task_places: "myPlacements",
   saved_views: "savedViews",
   task_templates: "templates",
+  holidays: "holidays",
 };
 
 // ---------------------------------------------------------------------------
@@ -501,7 +534,10 @@ const taskRow = (t: Partial<Task>) => {
   if (t.tema !== undefined) r["tema"] = t.tema;
   if (t.assigneeId !== undefined) r["assignee_id"] = t.assigneeId;
   if (t.workDate !== undefined) r["work_date"] = t.workDate;
+  if (t.workTime !== undefined) r["work_time"] = t.workTime;
   if (t.dueDate !== undefined) r["due_date"] = t.dueDate;
+  if (t.dueTime !== undefined) r["due_time"] = t.dueTime;
+  if (t.recurrence !== undefined) r["recurrence"] = t.recurrence;
   if (t.statusId !== undefined) r["status_id"] = t.statusId;
   if (t.estimateHours !== undefined) r["estimate_hours"] = t.estimateHours;
   if (t.urgent !== undefined) r["urgent"] = t.urgent;
@@ -617,6 +653,8 @@ export const remote = {
     );
     return path;
   },
+  setAttachmentGuest: (id: string, visible: boolean) =>
+    run(db().from("attachments").update({ guest_visible: visible }).eq("id", id)),
   async removeAttachment(id: string, path: string) {
     await run(db().from("attachments").delete().eq("id", id));
     await db().storage.from("attachments").remove([path]);
@@ -655,7 +693,22 @@ export const remote = {
     return run(db().from("profiles").update(r).eq("id", id));
   },
   invite: (i: Invite) =>
-    run(db().from("invites").upsert({ email: i.email.toLowerCase(), name: i.name, role: i.role })),
+    run(
+      db()
+        .from("invites")
+        .upsert({
+          email: i.email.toLowerCase(),
+          name: i.name,
+          role: i.role,
+          client_id: i.role === "convidado" ? (i.clientId ?? null) : null,
+        }),
+    ),
+  /** cuts access at once; open tasks go to `transferTo` (null = no assignee) */
+  removeMember: (id: string, transferTo: string | null) =>
+    run(db().rpc("remove_member", { target: id, transfer_to: transferTo })),
+  restoreMember: (id: string) => run(db().rpc("restore_member", { target: id })),
+  upsertHoliday: (h: Holiday) => run(db().from("holidays").upsert(h)),
+  deleteHoliday: (date: string) => run(db().from("holidays").delete().eq("date", date)),
   revokeInvite: (email: string) => run(db().from("invites").delete().eq("email", email)),
   async setLogo(file: File | null) {
     let url: string | null = null;

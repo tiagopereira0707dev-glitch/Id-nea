@@ -4,7 +4,8 @@
 // Work is organised as Cliente → tarefa → subtarefas (optional). Each client has its own
 // list with editable sections; a subtask is a full task with `parentId` set.
 
-export type Role = "admin" | "membro";
+/** admin / membro = internal team; convidado = read-only access to one client */
+export type Role = "admin" | "membro" | "convidado";
 
 export interface User {
   id: string;
@@ -12,6 +13,11 @@ export interface User {
   email: string;
   role: Role;
   color: string; // avatar background
+  /** false once an admin removes the access (history is kept) */
+  active?: boolean;
+  removedAt?: string | null;
+  /** the only client a guest can see */
+  guestClientId?: string | null;
 }
 
 export interface Client {
@@ -50,6 +56,8 @@ export interface Attachment {
   url: string; // Storage path in production; data URL in the demo
   uploadedBy: string;
   createdAt: string;
+  /** shown to the client's guests */
+  guestVisible?: boolean;
 }
 
 export interface Task {
@@ -62,7 +70,12 @@ export interface Task {
   tema: string;
   assigneeId: string | null;
   workDate: string | null; // "Data de conclusão" in Asana = day the team works on it
+  /** optional "HH:mm", Idônea wall-clock time (America/Sao_Paulo) */
+  workTime?: string | null;
   dueDate: string | null; // "Prazo máx."
+  dueTime?: string | null;
+  /** repeats from the work date; completing it creates the next occurrence */
+  recurrence?: Recurrence | null;
   statusId: string;
   estimateHours: number;
   urgent: boolean;
@@ -72,6 +85,25 @@ export interface Task {
   attachments?: Attachment[];
   order: number;
   createdAt: string;
+}
+
+export type RecurrenceFreq = "daily" | "weekly" | "monthly";
+
+export interface Recurrence {
+  freq: RecurrenceFreq;
+  /** every N days / weeks / months */
+  interval: number;
+  /** daily: skip weekends and holidays */
+  businessDaysOnly?: boolean;
+  /** weekly: 0 = domingo … 6 = sábado */
+  weekdays?: number[];
+  /** monthly: a fixed day, or the Nth business day (-1 = last) */
+  monthly?: { mode: "day"; day: number } | { mode: "businessDay"; n: number };
+}
+
+export interface Holiday {
+  date: string; // yyyy-MM-dd
+  name: string;
 }
 
 export interface TemplateStep {
@@ -131,6 +163,9 @@ export interface Invite {
   email: string;
   name: string;
   role: Role;
+  /** guests: the client they will see */
+  clientId?: string | null;
+  createdAt?: string;
 }
 
 export interface Notification {

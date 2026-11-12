@@ -14,7 +14,7 @@ export default function Clients() {
   const [q, setQ] = useState("");
   const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
   const visible = s.clients
-    .filter((c) => !c.archived && (me.role === "admin" || c.memberIds.includes(me.id)))
+    .filter((c) => !c.archived)
     .filter((c) => !q.trim() || norm(c.name).includes(norm(q.trim())))
     .sort((a, b) => a.name.localeCompare(b.name));
 

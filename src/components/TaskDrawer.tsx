@@ -23,8 +23,8 @@ import {
 } from "lucide-react";
 import { formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { useMe, useRunning, useStore } from "@/store/useStore";
-import { cn, entryHours, entrySeconds, fmtClock, fmtHM } from "@/lib/utils";
+import { useIsGuest, useMe, useRunning, useStore } from "@/store/useStore";
+import { cn, entryHours, entrySeconds, fmtClock, fmtHM, isOverdue } from "@/lib/utils";
 import { rollup, taskPath } from "@/lib/tasks";
 import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
 import type { Task } from "@/lib/types";
@@ -36,6 +36,7 @@ import { RichTextEditor, RichTextView } from "./RichText";
 import type { Editor } from "@tiptap/react";
 import { Attachments } from "./Attachments";
 import { TaskTagsCell } from "./TaskTable";
+import { DateField } from "./DatePicker";
 
 function Field({
   label,
@@ -59,12 +60,157 @@ function Field({
 
 export function TaskDrawer() {
   const id = useStore((s) => s.openTaskId);
+  const guest = useIsGuest();
   const close = () => useStore.getState().openTask(null);
   if (!id) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div className="absolute inset-0 bg-black/40 animate-fade-in" onClick={close} />
-      <TaskPanel key={id} id={id} onClose={close} />
+      {guest ? (
+        <GuestTaskPanel key={id} id={id} onClose={close} />
+      ) : (
+        <TaskPanel key={id} id={id} onClose={close} />
+      )}
+    </div>
+  );
+}
+
+/** What a client's guest sees: the task, its steps and the files shared with them. Read-only. */
+function GuestTaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
+  const s = useStore();
+  const task = s.tasks.find((t) => t.id === id);
+  if (!task) return null;
+  const client = s.clients.find((c) => c.id === task.clientId);
+  const parent = task.parentId ? s.tasks.find((t) => t.id === task.parentId) : undefined;
+  const section = s.sections.find((x) => x.id === task.sectionId);
+  const steps = s.tasks.filter((t) => t.parentId === task.id).sort((a, b) => a.order - b.order);
+  const assignee = s.people.find((u) => u.id === task.assigneeId);
+  const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+  return (
+    <div className="relative flex h-full w-full max-w-[640px] flex-col border-l border-line bg-surface shadow-pop animate-slide-in">
+      <div className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-5">
+        <span className="chip bg-raised text-[11.5px] text-ink-3 ring-1 ring-inset ring-line">
+          Somente leitura
+        </span>
+        <div className="flex-1" />
+        <button className="icon-btn" onClick={onClose} aria-label="Fechar">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="flex-1 space-y-5 overflow-y-auto px-6 pb-8 pt-5">
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
+          <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: client?.color }} />
+          {client?.name}
+          <span>/</span>
+          {parent ? (
+            <button
+              onClick={() => s.openTask(parent.id)}
+              className="inline-flex items-center gap-1 rounded-md bg-brand/10 px-2 py-0.5 font-medium text-brand hover:bg-brand/20"
+            >
+              <CornerUpLeft className="h-3.5 w-3.5" />
+              Etapa de {parent.name}
+            </button>
+          ) : (
+            <span>{section?.name}</span>
+          )}
+        </div>
+        <h2 className="font-display text-[22px] font-semibold">{task.name}</h2>
+        <div className="space-y-1.5">
+          <Field label="Status">
+            <StatusSelect value={task.statusId} onChange={() => {}} />
+          </Field>
+          <Field label="Responsável">
+            <span className="flex items-center gap-2 text-[13px]">
+              <Avatar user={assignee} size={24} />
+              {assignee?.name ?? <span className="text-ink-3">Sem responsável</span>}
+            </span>
+          </Field>
+          <Field label="Data de trabalho" icon={<CalendarDays className="h-3.5 w-3.5" />}>
+            <DateField
+              readOnly
+              variant="field"
+              value={{
+                date: task.workDate,
+                time: task.workTime ?? null,
+                recurrence: task.recurrence ?? null,
+              }}
+              onChange={() => {}}
+              className="border-transparent bg-transparent px-0"
+            />
+          </Field>
+          <Field label="Prazo máx." icon={<CalendarClock className="h-3.5 w-3.5" />}>
+            <DateField
+              readOnly
+              variant="field"
+              value={{ date: task.dueDate, time: task.dueTime ?? null }}
+              onChange={() => {}}
+              className="border-transparent bg-transparent px-0"
+            />
+          </Field>
+          {task.tema && (
+            <Field label="Tema">
+              <span className="text-[13px]">{task.tema}</span>
+            </Field>
+          )}
+          {task.tagIds.length > 0 && (
+            <Field label="Etiquetas" icon={<TagIcon className="h-3.5 w-3.5" />}>
+              <TaskTagsCell task={task} />
+            </Field>
+          )}
+        </div>
+        {task.description && task.description !== "<p></p>" && (
+          <div>
+            <div className="label mb-2">Descrição</div>
+            <RichTextView html={task.description} className="text-[13.5px] text-ink-2" />
+          </div>
+        )}
+        <Attachments task={task} />
+        {steps.length > 0 && (
+          <div>
+            <div className="label mb-2 flex items-center gap-1.5">
+              <ListTree className="h-3.5 w-3.5" />
+              Etapas · {steps.filter((x) => doneIds.has(x.statusId)).length}/{steps.length}{" "}
+              concluídas
+            </div>
+            <div className="overflow-hidden rounded-xl border border-line">
+              {steps.map((st) => (
+                <div
+                  key={st.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => s.openTask(st.id)}
+                  onKeyDown={(e) => e.key === "Enter" && s.openTask(st.id)}
+                  className="flex w-full cursor-pointer items-center gap-3 border-b border-line px-3 py-2 text-left text-[13px] last:border-b-0 hover:bg-hover/50"
+                >
+                  <DoneToggle task={st} />
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate",
+                      doneIds.has(st.statusId) && "text-ink-3 line-through",
+                    )}
+                  >
+                    {st.name}
+                  </span>
+                  <span
+                    className={cn(
+                      "text-[12px] text-ink-3",
+                      !doneIds.has(st.statusId) && isOverdue(st.workDate) && "text-danger",
+                    )}
+                  >
+                    <DateField
+                      readOnly
+                      value={{ date: st.workDate, time: st.workTime ?? null }}
+                      onChange={() => {}}
+                      className="px-0"
+                    />
+                  </span>
+                  <StatusSelect value={st.statusId} onChange={() => {}} />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -235,8 +381,8 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               <Popover
                 trigger={
                   <button className="flex items-center gap-2 rounded-lg px-1.5 h-8 hover:bg-hover text-[13px]">
-                    <Avatar user={s.users.find((u) => u.id === task.assigneeId)} size={24} />
-                    {s.users.find((u) => u.id === task.assigneeId)?.name ?? (
+                    <Avatar user={s.people.find((u) => u.id === task.assigneeId)} size={24} />
+                    {s.people.find((u) => u.id === task.assigneeId)?.name ?? (
                       <span className="text-ink-3">Sem responsável</span>
                     )}
                   </button>
@@ -271,20 +417,34 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               </Popover>
             </Field>
             <Field label="Data de trabalho" icon={<CalendarDays className="h-3.5 w-3.5" />}>
-              <input
-                type="date"
-                value={task.workDate ?? ""}
-                onChange={(e) => up({ workDate: e.target.value || null })}
-                className="input h-8 w-44"
+              <DateField
+                variant="field"
+                allowRepeat
+                ariaLabel="Data de trabalho"
+                placeholder="Sem data"
+                value={{
+                  date: task.workDate,
+                  time: task.workTime ?? null,
+                  recurrence: task.recurrence ?? null,
+                }}
+                onChange={(v) =>
+                  up({
+                    workDate: v.date,
+                    workTime: v.date ? v.time : null,
+                    recurrence: v.date ? (v.recurrence ?? null) : null,
+                  })
+                }
               />
             </Field>
             <Field label="Prazo máx." icon={<CalendarClock className="h-3.5 w-3.5" />}>
               <div className="flex items-center gap-2">
-                <input
-                  type="date"
-                  value={task.dueDate ?? ""}
-                  onChange={(e) => up({ dueDate: e.target.value || null })}
-                  className={cn("input h-8 w-44", late && "border-danger text-danger")}
+                <DateField
+                  variant="field"
+                  ariaLabel="Prazo máximo"
+                  placeholder="Sem prazo"
+                  value={{ date: task.dueDate, time: task.dueTime ?? null }}
+                  onChange={(v) => up({ dueDate: v.date, dueTime: v.date ? v.time : null })}
+                  tone={late ? "late" : undefined}
                 />
                 {late && (
                   <span className="flex items-center gap-1 text-[12px] text-danger">
@@ -298,8 +458,8 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               <input
                 value={task.tema}
                 onChange={(e) => up({ tema: e.target.value })}
-                placeholder="Ex.: Out - Market - Grandes Marcas"
                 className="input h-8"
+                aria-label="Tema"
               />
             </Field>
             <Field label="Estimativa" icon={<Clock3 className="h-3.5 w-3.5" />}>
@@ -502,7 +662,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="px-6 py-4 space-y-4">
             {tab === "comentarios" &&
               comments.map((c) => {
-                const u = s.users.find((x) => x.id === c.userId);
+                const u = s.people.find((x) => x.id === c.userId);
                 return (
                   <div key={c.id} className="flex gap-3">
                     <Avatar user={u} size={30} />
@@ -527,7 +687,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 {[...activity].map((a) => (
                   <li key={a.id} className="ml-4 text-[13px]">
                     <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-line" />
-                    <b className="font-medium">{s.users.find((u) => u.id === a.userId)?.name}</b>{" "}
+                    <b className="font-medium">{s.people.find((u) => u.id === a.userId)?.name}</b>{" "}
                     <span className="text-ink-2">{a.text}</span>
                     <span className="text-ink-3 text-[12px]">
                       {" "}
@@ -548,7 +708,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               <div className="divide-y divide-line rounded-xl border border-line">
                 {entries.map((e) => (
                   <div key={e.id} className="flex items-center gap-3 px-3 py-2.5 text-[13px]">
-                    <Avatar user={s.users.find((u) => u.id === e.userId)} size={22} />
+                    <Avatar user={s.people.find((u) => u.id === e.userId)} size={22} />
                     <span className="flex-1 truncate">{e.description}</span>
                     <span className="text-ink-3">
                       {formatDistanceToNow(parseISO(e.start), { locale: ptBR, addSuffix: true })}
@@ -671,13 +831,14 @@ function StepRow({
         {step.name}
       </button>
       <AssigneePicker task={step} withName={false} />
-      <input
-        type="date"
-        value={step.workDate ?? ""}
-        onChange={(e) => updateTask(step.id, { workDate: e.target.value || null })}
-        className="input h-7 w-[132px] px-2 text-[12px]"
-        title="Data de trabalho"
-        aria-label={`Data de trabalho de ${step.name}`}
+      <DateField
+        variant="compact"
+        ariaLabel={`Data de trabalho de ${step.name}`}
+        placeholder="Data de trabalho"
+        value={{ date: step.workDate, time: step.workTime ?? null }}
+        onChange={(v) =>
+          updateTask(step.id, { workDate: v.date, workTime: v.date ? v.time : null })
+        }
       />
       <StatusSelect value={step.statusId} onChange={(v) => updateTask(step.id, { statusId: v })} />
       <span

@@ -10,6 +10,7 @@ import type {
   Attachment,
   Client,
   Comment,
+  Holiday,
   Invite,
   MyPlacement,
   MySection,
@@ -28,6 +29,7 @@ import { remote, type Snapshot } from "@/lib/db";
 import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, uid } from "@/lib/utils";
 import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
+import { holidaySet, nationalHolidays, nextOccurrence } from "@/lib/recurrence";
 
 type NewEntry = Pick<TimeEntry, "description" | "clientId" | "taskId" | "tagIds">;
 
@@ -35,7 +37,11 @@ interface State {
   currentUserId: string;
   theme: "dark" | "light";
   logo: string | null; // admin-uploaded logo; null = built-in Idônea mark
+  /** active internal team (admins + members): pickers, filters, capacity */
   users: User[];
+  /** every profile, including guests and removed people (names in history, Team screen) */
+  people: User[];
+  holidays: Holiday[];
   invites: Invite[];
   clients: Client[];
   sections: Section[];
@@ -73,6 +79,10 @@ interface State {
 
   // tasks
   addTask: (t: Partial<Task> & Pick<Task, "clientId" | "sectionId" | "name">) => string;
+  /** quick-create field: resolves false when the task could not be saved */
+  quickAddTask: (
+    t: Partial<Task> & Pick<Task, "clientId" | "sectionId" | "name">,
+  ) => Promise<boolean>;
   /** creates the task and, when a template is given, one subtask per step (a copy) */
   createTask: (args: {
     clientId: string;
@@ -88,6 +98,7 @@ interface State {
   addComment: (taskId: string, text: string) => void;
   addAttachments: (taskId: string, files: File[]) => void;
   removeAttachment: (taskId: string, attachment: Attachment) => void;
+  setAttachmentGuest: (taskId: string, attachmentId: string, visible: boolean) => void;
   openAttachment: (attachment: Attachment) => void;
 
   // settings
@@ -96,8 +107,16 @@ interface State {
   moveStatus: (id: string, dir: -1 | 1) => void;
   upsertTag: (t: Partial<Tag> & { name: string; color: string }) => void;
   deleteTag: (id: string) => void;
-  upsertUser: (u: Partial<User> & { name: string; email: string }) => void;
+  upsertUser: (
+    u: Partial<User> & { name: string; email: string; clientId?: string | null },
+  ) => void;
   revokeInvite: (email: string) => void;
+  /** cuts access at once; open tasks go to `transferTo` (null = no assignee) */
+  removeUser: (id: string, transferTo: string | null) => Promise<boolean>;
+  restoreUser: (id: string) => void;
+  addHoliday: (h: Holiday) => void;
+  deleteHoliday: (date: string) => void;
+  addNationalHolidays: (year: number) => number;
 
   // time tracking
   startTimer: (e: NewEntry) => void;
@@ -135,8 +154,13 @@ const now = () => new Date().toISOString();
 const nowSec = () => new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
 const MAX_DEMO_FILE = 2 * 1024 * 1024;
 
+/** internal = active admins and members */
+export const isInternalUser = (u: User) => u.active !== false && u.role !== "convidado";
+const splitPeople = (people: User[]) => ({ people, users: people.filter(isInternalUser) });
+
 const demoData = () => ({
-  users: seed.seedUsers,
+  ...splitPeople(seed.seedPeople),
+  holidays: seed.seedHolidays,
   invites: [] as Invite[],
   clients: seed.seedClients,
   sections: seed.seedSections,
@@ -155,6 +179,8 @@ const demoData = () => ({
 
 const emptyData = () => ({
   users: [] as User[],
+  people: [] as User[],
+  holidays: [] as Holiday[],
   invites: [] as Invite[],
   clients: [] as Client[],
   sections: [] as Section[],
@@ -177,12 +203,23 @@ export const setRemoteErrorHandler = (fn: (error: unknown) => void) => {
   onRemoteError = fn;
 };
 
-/** Fire-and-forget write-through, only when a backend is connected. */
-const push = (op: () => PromiseLike<unknown>) => {
-  if (!isCloud) return;
-  Promise.resolve()
-    .then(op)
-    .then(undefined, (e: unknown) => onRemoteError(e));
+/**
+ * Write-through, only when a backend is connected. Writes run one after the other, in the
+ * order they were made: a task typed right after creating a client waits for the client's
+ * section to exist (running them in parallel could lose the task). Resolves false on failure.
+ */
+let queue: Promise<unknown> = Promise.resolve();
+const push = (op: () => PromiseLike<unknown>): Promise<boolean> => {
+  if (!isCloud) return Promise.resolve(true);
+  const run = queue.then(op).then(
+    () => true,
+    (e: unknown) => {
+      onRemoteError(e);
+      return false;
+    },
+  );
+  queue = run;
+  return run;
 };
 
 const readAsDataUrl = (file: File) =>
@@ -196,7 +233,7 @@ const readAsDataUrl = (file: File) =>
 export const useStore = create<State>()(
   persist(
     (set, get) => {
-      const me = () => get().users.find((u) => u.id === get().currentUserId)!;
+      const me = () => get().people.find((u) => u.id === get().currentUserId)!;
       // In cloud mode history and notifications are produced by database triggers.
       const log = (taskId: string | null, text: string) => {
         if (isCloud) return;
@@ -217,6 +254,56 @@ export const useStore = create<State>()(
         }));
       };
 
+      let lastAdd: Promise<boolean> = Promise.resolve(true);
+
+      /** completing a recurring task creates the next occurrence (with its steps) */
+      const spawnNext = (task: Task) => {
+        const rule = task.recurrence;
+        const anchor = task.workDate ?? task.dueDate;
+        if (!rule || !anchor) return;
+        const s = get();
+        const next = nextOccurrence(rule, anchor, holidaySet(s.holidays));
+        // the deadline keeps its distance from the work date
+        const shift = (d: string | null) => {
+          if (!d) return null;
+          const delta = Math.round((Date.parse(d) - Date.parse(anchor)) / 86_400_000);
+          return new Date(Date.parse(next) + delta * 86_400_000).toISOString().slice(0, 10);
+        };
+        const id = s.addTask({
+          clientId: task.clientId,
+          sectionId: task.sectionId,
+          parentId: task.parentId,
+          name: task.name,
+          tema: task.tema,
+          assigneeId: task.assigneeId,
+          workDate: task.workDate ? next : null,
+          workTime: task.workTime ?? null,
+          dueDate: task.workDate ? shift(task.dueDate) : next,
+          dueTime: task.dueTime ?? null,
+          estimateHours: task.estimateHours,
+          description: task.description,
+          tagIds: task.tagIds,
+          recurrence: rule,
+          order: task.order + 0.001,
+        });
+        s.tasks
+          .filter((x) => x.parentId === task.id)
+          .sort((a, b) => a.order - b.order)
+          .forEach((step) =>
+            get().addTask({
+              clientId: step.clientId,
+              sectionId: step.sectionId,
+              parentId: id,
+              name: step.name,
+              assigneeId: step.assigneeId,
+              estimateHours: step.estimateHours,
+              description: step.description,
+              tagIds: step.tagIds,
+              order: step.order,
+            }),
+          );
+      };
+
       return {
         currentUserId: isCloud ? "" : "u-marcelo",
         theme: "dark",
@@ -224,8 +311,12 @@ export const useStore = create<State>()(
         openTaskId: null,
         ...(isCloud ? emptyData() : demoData()),
 
-        hydrate: (snapshot, userId) => set({ ...snapshot, currentUserId: userId }),
-        replaceSlice: (key, value) => set({ [key]: value } as Partial<State>),
+        hydrate: (snapshot, userId) =>
+          set({ ...snapshot, ...splitPeople(snapshot.users), currentUserId: userId }),
+        replaceSlice: (key, value) =>
+          set(
+            key === "users" ? splitPeople(value as User[]) : ({ [key]: value } as Partial<State>),
+          ),
 
         setTheme: (theme) => {
           document.documentElement.classList.toggle("dark", theme === "dark");
@@ -328,8 +419,14 @@ export const useStore = create<State>()(
           log(task.id, "criou a tarefa");
           if (task.assigneeId)
             notify(task.assigneeId, `Você foi atribuído a ${task.name}`, task.id);
-          push(() => remote.addTask(task));
+          lastAdd = push(() => remote.addTask(task));
           return task.id;
+        },
+        quickAddTask: async (t) => {
+          const id = get().addTask(t);
+          const ok = await lastAdd;
+          if (!ok) set((s) => ({ tasks: s.tasks.filter((x) => x.id !== id) }));
+          return ok;
         },
         createTask: ({ clientId, sectionId, name, templateId, assigneeId }) => {
           const tpl = templateId ? get().templates.find((x) => x.id === templateId) : undefined;
@@ -367,9 +464,21 @@ export const useStore = create<State>()(
             order: siblings.length,
           });
         },
-        updateTask: (id, patch) => {
+        updateTask: (id, input) => {
           const before = get().tasks.find((t) => t.id === id);
           if (!before) return;
+          const doneIds = new Set(
+            get()
+              .statuses.filter((x) => x.done)
+              .map((x) => x.id),
+          );
+          const completing =
+            !!input.statusId && doneIds.has(input.statusId) && !doneIds.has(before.statusId);
+          // the rule moves to the new occurrence, so reopening and completing again never
+          // creates a second copy
+          const recurring =
+            completing && !!before.recurrence && !!(before.workDate || before.dueDate);
+          const patch: Partial<Task> = recurring ? { ...input, recurrence: null } : input;
           set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
           if (patch.statusId && patch.statusId !== before.statusId) {
             log(
@@ -387,6 +496,7 @@ export const useStore = create<State>()(
           if (patch.dueDate !== undefined && patch.dueDate !== before.dueDate)
             log(id, "alterou o prazo máximo");
           push(() => remote.updateTask(id, patch));
+          if (recurring) spawnNext({ ...before, ...input });
         },
         deleteTask: (id) => {
           // deleting a delivery deletes its steps (the database cascades the same way)
@@ -473,6 +583,21 @@ export const useStore = create<State>()(
           }));
           push(() => remote.removeAttachment(a.id, a.url));
         },
+        setAttachmentGuest: (taskId, attachmentId, visible) => {
+          set((s) => ({
+            tasks: s.tasks.map((t) =>
+              t.id === taskId
+                ? {
+                    ...t,
+                    attachments: (t.attachments ?? []).map((x) =>
+                      x.id === attachmentId ? { ...x, guestVisible: visible } : x,
+                    ),
+                  }
+                : t,
+            ),
+          }));
+          push(() => remote.setAttachmentGuest(attachmentId, visible));
+        },
         openAttachment: (a) => {
           if (!isCloud) {
             const link = document.createElement("a");
@@ -539,33 +664,88 @@ export const useStore = create<State>()(
           }));
           push(() => remote.deleteTag(id));
         },
-        upsertUser: (u) => {
+        upsertUser: ({ clientId, ...u }) => {
           if (u.id) {
             const id = u.id;
-            set((s) => ({ users: s.users.map((x) => (x.id === id ? { ...x, ...u } : x)) }));
+            const target = get().people.find((x) => x.id === id);
+            const admins = get().users.filter((x) => x.role === "admin");
+            if (target?.role === "admin" && u.role && u.role !== "admin" && admins.length <= 1) {
+              onRemoteError(new Error("É preciso manter pelo menos um administrador ativo."));
+              return;
+            }
+            set((s) => splitPeople(s.people.map((x) => (x.id === id ? { ...x, ...u } : x))));
             push(() => remote.updateUser(id, u));
             return;
           }
-          if (isCloud) {
-            // people join by invite: they sign up with this e-mail and get the role chosen here
-            const invite: Invite = {
-              email: u.email.trim().toLowerCase(),
-              name: u.name,
-              role: u.role ?? "membro",
-            };
-            set((s) => ({
-              invites: [...s.invites.filter((i) => i.email !== invite.email), invite],
-            }));
-            push(() => remote.invite(invite));
-            return;
-          }
+          // people join by invite: they sign up with this e-mail and get the role chosen here
+          const invite: Invite = {
+            email: u.email.trim().toLowerCase(),
+            name: u.name,
+            role: u.role ?? "membro",
+            clientId: u.role === "convidado" ? (clientId ?? null) : null,
+            createdAt: now(),
+          };
           set((s) => ({
-            users: [...s.users, { id: uid(), role: "membro", color: "#1E5EEB", ...u }],
+            invites: [...s.invites.filter((i) => i.email !== invite.email), invite],
           }));
+          push(() => remote.invite(invite));
         },
         revokeInvite: (email) => {
           set((s) => ({ invites: s.invites.filter((i) => i.email !== email) }));
           push(() => remote.revokeInvite(email));
+        },
+        removeUser: async (id, transferTo) => {
+          const s = get();
+          const target = s.people.find((u) => u.id === id);
+          if (!target || id === s.currentUserId) return false;
+          if (target.role === "admin" && s.users.filter((u) => u.role === "admin").length <= 1) {
+            onRemoteError(new Error("É preciso manter pelo menos um administrador ativo."));
+            return false;
+          }
+          const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+          const open = s.tasks.filter((t) => t.assigneeId === id && !doneIds.has(t.statusId));
+          const openIds = new Set(open.map((t) => t.id));
+          const at = nowSec();
+          set((st) => ({
+            ...splitPeople(
+              st.people.map((u) => (u.id === id ? { ...u, active: false, removedAt: now() } : u)),
+            ),
+            tasks: st.tasks.map((t) => (openIds.has(t.id) ? { ...t, assigneeId: transferTo } : t)),
+            entries: st.entries.map((e) => (e.userId === id && !e.end ? { ...e, end: at } : e)),
+            clients: st.clients.map((c) => ({
+              ...c,
+              memberIds: c.memberIds.filter((m) => m !== id),
+            })),
+          }));
+          if (transferTo)
+            open.forEach((t) => notify(transferTo, `Você foi atribuído a ${t.name}`, t.id));
+          return push(() => remote.removeMember(id, transferTo));
+        },
+        restoreUser: (id) => {
+          set((s) =>
+            splitPeople(
+              s.people.map((u) => (u.id === id ? { ...u, active: true, removedAt: null } : u)),
+            ),
+          );
+          push(() => remote.restoreMember(id));
+        },
+        addHoliday: (h) => {
+          set((s) => ({
+            holidays: [...s.holidays.filter((x) => x.date !== h.date), h].sort((a, b) =>
+              a.date.localeCompare(b.date),
+            ),
+          }));
+          push(() => remote.upsertHoliday(h));
+        },
+        deleteHoliday: (date) => {
+          set((s) => ({ holidays: s.holidays.filter((x) => x.date !== date) }));
+          push(() => remote.deleteHoliday(date));
+        },
+        addNationalHolidays: (year) => {
+          const known = new Set(get().holidays.map((h) => h.date));
+          const fresh = nationalHolidays(year).filter((h) => !known.has(h.date));
+          fresh.forEach((h) => get().addHoliday(h));
+          return fresh.length;
         },
 
         // One running timer per person: starting a new one closes the previous one.
@@ -799,12 +979,20 @@ export const useStore = create<State>()(
     {
       // cloud data never touches localStorage — only the theme preference does
       name: isCloud ? "idonea-workspace-cloud" : "idonea-workspace",
-      version: 3,
+      version: 4,
       // v3: Cliente → tarefa → subtarefas replaced projects. Older demo data is replaced by
       // the new sample data (only the theme is kept).
+      // v4: every profile lives in `people` (guests, removed people); holidays.
       migrate: (persisted, version) => {
         const state = persisted as Partial<State>;
         if (version < 3) return { theme: state.theme ?? "dark" } as State;
+        if (version < 4) {
+          const people = [
+            ...(state.users ?? []),
+            ...seed.seedPeople.filter((p) => p.role === "convidado"),
+          ];
+          return { ...state, ...splitPeople(people), holidays: seed.seedHolidays } as State;
+        }
         return state as State;
       },
       partialize: (s) => {
@@ -817,7 +1005,13 @@ export const useStore = create<State>()(
 );
 
 /** Selectors */
-export const useMe = () => useStore((s) => s.users.find((u) => u.id === s.currentUserId)!);
+export const useMe = () => useStore((s) => s.people.find((u) => u.id === s.currentUserId)!);
+/** read-only guest of a single client */
+export const useIsGuest = () =>
+  useStore((s) => s.people.find((u) => u.id === s.currentUserId)?.role === "convidado");
+/** a person's name/avatar, including removed people */
+export const usePerson = (id: string | null | undefined) =>
+  useStore((s) => (id ? s.people.find((u) => u.id === id) : undefined));
 export const useRunning = () =>
   useStore((s) => s.entries.find((e) => e.userId === s.currentUserId && !e.end) ?? null);
 export const isAdmin = (u: User) => u.role === "admin";

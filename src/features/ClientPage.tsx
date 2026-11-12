@@ -10,7 +10,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useMe, useStore } from "@/store/useStore";
+import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import { NewTaskModal } from "@/components/NewTaskModal";
 import { NewClientModal } from "@/components/NewClientModal";
 import type { Task } from "@/lib/types";
@@ -50,15 +50,18 @@ export function applyFilters(tasks: Task[], f: Filters) {
 
 export default function ClientPage({ id }: { id: string }) {
   const me = useMe();
+  const guest = useIsGuest();
   const client = useStore((s) => s.clients.find((c) => c.id === id));
   const [newTask, setNewTask] = useState(false);
   const [editing, setEditing] = useState(false);
   const users = useStore((s) => s.users);
   const statuses = useStore((s) => s.statuses);
   const allTasks = useStore((s) => s.tasks);
-  const [view, setView] = useState<View>(
+  const [savedView, setView] = useState<View>(
     () => (localStorage.getItem("idonea-view") as View) || "lista",
   );
+  // guests follow the list (read-only); board and calendar are for the team
+  const view: View = guest ? "lista" : savedView;
   const [filters, setFilters] = useState<Filters>({
     assignee: null,
     statuses: [],
@@ -95,7 +98,13 @@ export default function ClientPage({ id }: { id: string }) {
             <div className="min-w-0">
               <div className="text-[12px] text-ink-3">Cliente</div>
               <h1 className="truncate text-[22px] font-semibold leading-tight">{client.name}</h1>
-              <ClientHours clientId={client.id} />
+              {guest ? (
+                <div className="mt-0.5 text-[12.5px] text-ink-3">
+                  Acompanhamento das entregas · somente leitura
+                </div>
+              ) : (
+                <ClientHours clientId={client.id} />
+              )}
             </div>
           </div>
           <div className="flex items-center gap-3">
@@ -113,19 +122,23 @@ export default function ClientPage({ id }: { id: string }) {
           </div>
         </div>
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pb-3">
-          <Segmented
-            value={view}
-            onChange={pickView}
-            options={[
-              { value: "lista", label: "Lista", icon: <List className="h-4 w-4" /> },
-              { value: "quadro", label: "Quadro", icon: <Columns3 className="h-4 w-4" /> },
-              {
-                value: "calendario",
-                label: "Calendário",
-                icon: <CalendarDays className="h-4 w-4" />,
-              },
-            ]}
-          />
+          {guest ? (
+            <span />
+          ) : (
+            <Segmented
+              value={view}
+              onChange={pickView}
+              options={[
+                { value: "lista", label: "Lista", icon: <List className="h-4 w-4" /> },
+                { value: "quadro", label: "Quadro", icon: <Columns3 className="h-4 w-4" /> },
+                {
+                  value: "calendario",
+                  label: "Calendário",
+                  icon: <CalendarDays className="h-4 w-4" />,
+                },
+              ]}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setFilters((f) => ({ ...f, urgentOnly: !f.urgentOnly }))}
@@ -227,10 +240,12 @@ export default function ClientPage({ id }: { id: string }) {
                 </div>
               )}
             </Popover>
-            <button className="btn-primary" onClick={() => setNewTask(true)}>
-              <Plus className="h-4 w-4" />
-              Adicionar tarefa
-            </button>
+            {!guest && (
+              <button className="btn-primary" onClick={() => setNewTask(true)}>
+                <Plus className="h-4 w-4" />
+                Adicionar tarefa
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -252,7 +267,7 @@ export default function ClientPage({ id }: { id: string }) {
  */
 function ClientHours({ clientId }: { clientId: string }) {
   const entries = useStore((s) => s.entries);
-  const users = useStore((s) => s.users);
+  const users = useStore((s) => s.people);
   const mine = entries.filter((e) => e.clientId === clientId);
   const onTasks = mine.filter((e) => e.taskId).reduce((a, e) => a + entryHours(e), 0);
   const free = mine.filter((e) => !e.taskId).sort((a, b) => b.start.localeCompare(a.start));

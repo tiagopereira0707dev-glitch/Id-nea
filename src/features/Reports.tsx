@@ -76,7 +76,7 @@ export default function Reports() {
         color = c?.color ?? "#8A94A6";
       }
       if (groupBy === "colaborador") {
-        const u = s.users.find((x) => x.id === e.userId);
+        const u = s.people.find((x) => x.id === e.userId);
         key = e.userId;
         label = u?.name ?? "?";
         color = u?.color;
@@ -94,7 +94,7 @@ export default function Reports() {
       m.set(key, g);
     });
     return [...m.values()].sort((a, b) => b.value - a.value);
-  }, [rows, groupBy, s.clients, s.users, s.tasks]);
+  }, [rows, groupBy, s.clients, s.people, s.tasks]);
 
   // estimated vs worked for tasks touched in the period
   const taskTable = useMemo(() => {
@@ -146,7 +146,7 @@ export default function Reports() {
         const t = s.tasks.find((x) => x.id === e.taskId);
         return [
           format(parseISO(e.start), "dd/MM/yyyy"),
-          s.users.find((u) => u.id === e.userId)?.name ?? "",
+          s.people.find((u) => u.id === e.userId)?.name ?? "",
           s.clients.find((c) => c.id === e.clientId)?.name ?? "",
           t ? taskPath(t, s.tasks, s.clients, false) : "",
           e.description,
@@ -267,11 +267,14 @@ export default function Reports() {
         {me.role === "admin" && (
           <select value={userId} onChange={(e) => setUserId(e.target.value)} className={sel}>
             <option value="">Toda a equipe</option>
-            {s.users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
+            {s.people
+              .filter((u) => u.role !== "convidado")
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                  {u.active === false ? " (removido)" : ""}
+                </option>
+              ))}
           </select>
         )}
         <div className="ml-auto flex items-baseline gap-2 pr-2">
@@ -414,7 +417,7 @@ export default function Reports() {
                       <td className="px-4 py-2.5 tnum whitespace-nowrap">
                         {format(parseISO(e.start), "dd/MM/yyyy")}
                       </td>
-                      <td className="px-4">{s.users.find((u) => u.id === e.userId)?.name}</td>
+                      <td className="px-4">{s.people.find((u) => u.id === e.userId)?.name}</td>
                       <td className="px-4">
                         <span className="flex items-center gap-2 whitespace-nowrap">
                           <span

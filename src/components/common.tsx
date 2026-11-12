@@ -221,7 +221,12 @@ export function StatusSelect({
   className?: string | undefined;
 }) {
   const statuses = useStore((s) => s.statuses);
+  const guest = useStore(
+    (s) => s.people.find((u) => u.id === s.currentUserId)?.role === "convidado",
+  );
   const sorted = [...statuses].sort((a, b) => a.order - b.order);
+  if (guest)
+    return <StatusPill status={statuses.find((s) => s.id === value)} className={className} />;
   return (
     <Popover
       className={className}
@@ -281,11 +286,14 @@ export function Popover({
   children,
   align = "left",
   className,
+  fill = false,
 }: {
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
   align?: "left" | "right";
   className?: string | undefined;
+  /** the trigger fills its container (e.g. a whole table cell is clickable) */
+  fill?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
@@ -341,13 +349,13 @@ export function Popover({
   }, [open]);
 
   return (
-    <div ref={anchor} className={cn("relative inline-flex", className)}>
+    <div ref={anchor} className={cn("relative inline-flex", fill && "h-full w-full", className)}>
       <div
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);
         }}
-        className="inline-flex"
+        className={cn("inline-flex", fill && "h-full w-full")}
       >
         {trigger}
       </div>

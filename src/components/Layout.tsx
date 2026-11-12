@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   BarChart3,
   Bell,
@@ -17,7 +17,7 @@ import {
   Sun,
   X,
 } from "lucide-react";
-import { useMe, useStore } from "@/store/useStore";
+import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import { isCloud, supabase } from "@/integrations/supabase/client";
 import { emptyFilters } from "@/lib/seed";
 import { taskPath } from "@/lib/tasks";
@@ -111,10 +111,14 @@ function Favorites({
 }
 
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const clients = useStore((s) =>
-    s.clients.filter((c) => !c.archived).sort((a, b) => a.name.localeCompare(b.name)),
-  );
   const me = useMe();
+  const guest = me.role === "convidado";
+  // the whole internal team sees every client; a guest sees only the one they were invited to
+  const clients = useStore((s) =>
+    s.clients
+      .filter((c) => !c.archived && (!guest || c.id === me.guestClientId))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  );
   const [newOpen, setNewOpen] = useState(false);
   const isActive = useIsActive();
 
@@ -139,19 +143,21 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
       </div>
 
-      <nav className="px-3 space-y-0.5">
-        {nav.map(({ to, label, icon: Icon, end }) => (
-          <Link key={to} to={to} className={linkCls(isActive(to, end))} onClick={onNavigate}>
-            <Icon className="h-[18px] w-[18px]" />
-            {label}
-          </Link>
-        ))}
-      </nav>
+      {!guest && (
+        <nav className="px-3 space-y-0.5">
+          {nav.map(({ to, label, icon: Icon, end }) => (
+            <Link key={to} to={to} className={linkCls(isActive(to, end))} onClick={onNavigate}>
+              <Icon className="h-[18px] w-[18px]" />
+              {label}
+            </Link>
+          ))}
+        </nav>
+      )}
 
-      <Favorites onNavigate={onNavigate} isActive={isActive} />
+      {!guest && <Favorites onNavigate={onNavigate} isActive={isActive} />}
 
-      <div className="mt-6 flex items-center justify-between px-5">
-        <span className="label">Clientes</span>
+      <div className={cn("flex items-center justify-between px-5", guest ? "mt-2" : "mt-6")}>
+        <span className="label">{guest ? "Acompanhamento" : "Clientes"}</span>
         {me.role === "admin" && (
           <button
             className="icon-btn h-6 w-6"
@@ -163,28 +169,23 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </div>
       <div className="mt-1.5 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
-        {clients
-          .filter((c) => me.role === "admin" || c.memberIds.includes(me.id))
-          .map((c) => (
-            <Link
-              key={c.id}
-              to="/clientes/$id"
-              params={{ id: c.id }}
-              onClick={onNavigate}
-              className={cn(
-                "flex h-8 items-center gap-2.5 rounded-lg px-3 text-[13px] transition-colors",
-                isActive(`/clientes/${c.id}`)
-                  ? "bg-hover font-medium text-ink"
-                  : "text-ink-2 hover:bg-hover hover:text-ink",
-              )}
-            >
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
-                style={{ background: c.color }}
-              />
-              <span className="truncate">{c.name}</span>
-            </Link>
-          ))}
+        {clients.map((c) => (
+          <Link
+            key={c.id}
+            to="/clientes/$id"
+            params={{ id: c.id }}
+            onClick={onNavigate}
+            className={cn(
+              "flex h-8 items-center gap-2.5 rounded-lg px-3 text-[13px] transition-colors",
+              isActive(`/clientes/${c.id}`)
+                ? "bg-hover font-medium text-ink"
+                : "text-ink-2 hover:bg-hover hover:text-ink",
+            )}
+          >
+            <span className="h-2.5 w-2.5 shrink-0 rounded-[4px]" style={{ background: c.color }} />
+            <span className="truncate">{c.name}</span>
+          </Link>
+        ))}
       </div>
 
       <div className="border-t border-line p-3 space-y-0.5">
@@ -297,7 +298,7 @@ function Notifications() {
 /** Demo user switcher — lets the client test "administrador" vs "membro" before auth is wired. */
 function UserMenu() {
   const me = useMe();
-  const users = useStore((s) => s.users);
+  const users = useStore((s) => s.people.filter((u) => u.active !== false));
   const setCurrentUser = useStore((s) => s.setCurrentUser);
   const navigate = useNavigate();
   return (
@@ -309,7 +310,11 @@ function UserMenu() {
           <span className="hidden lg:block text-left leading-tight">
             <span className="block text-[13px] font-medium">{me.name}</span>
             <span className="block text-[11px] text-ink-3 capitalize">
-              {me.role === "admin" ? "Administrador" : "Membro"}
+              {me.role === "admin"
+                ? "Administrador"
+                : me.role === "convidado"
+                  ? "Convidado"
+                  : "Membro"}
             </span>
           </span>
           <ChevronDown className="h-3.5 w-3.5 text-ink-3" />
@@ -343,7 +348,9 @@ function UserMenu() {
                 onClick={() => {
                   setCurrentUser(u.id);
                   close();
-                  navigate({ to: "/" });
+                  if (u.role === "convidado" && u.guestClientId)
+                    navigate({ to: "/clientes/$id", params: { id: u.guestClientId } });
+                  else navigate({ to: "/" });
                 }}
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-hover",
@@ -353,7 +360,7 @@ function UserMenu() {
                 <Avatar user={u} size={24} />
                 <span className="flex-1 text-left text-[13px]">{u.name}</span>
                 <span className="text-[11px] text-ink-3">
-                  {u.role === "admin" ? "Admin" : "Membro"}
+                  {u.role === "admin" ? "Admin" : u.role === "convidado" ? "Convidado" : "Membro"}
                 </span>
               </button>
             ))}
@@ -364,62 +371,177 @@ function UserMenu() {
   );
 }
 
+type Hit =
+  | { kind: "client"; id: string; name: string; color: string }
+  | { kind: "task"; id: string; name: string; path: string };
+
+/**
+ * Global search. Ctrl+K (⌘K on Mac) focuses it from any screen; ↑/↓ move through the results,
+ * Enter opens, Esc closes. Matches part of the name, with or without accents.
+ */
 function SearchBox() {
   const [q, setQ] = useState("");
-  const tasks = useStore((s) => s.tasks);
-  const clients = useStore((s) => s.clients);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const me = useMe();
+  const allTasks = useStore((s) => s.tasks);
+  const allClients = useStore((s) => s.clients);
+  // a guest only ever searches their own client (the database already sends nothing else)
+  const scope = me.role === "convidado" ? me.guestClientId : null;
+  const tasks = scope ? allTasks.filter((t) => t.clientId === scope) : allTasks;
+  const clients = scope ? allClients.filter((c) => c.id === scope) : allClients;
   const openTask = useStore((s) => s.openTask);
   const navigate = useNavigate();
-  const term = q.trim().toLowerCase();
-  const hitsT = term
-    ? tasks
-        .filter((t) => norm(`${taskPath(t, tasks, clients)} ${t.tema}`).includes(norm(term)))
-        .slice(0, 6)
+  const term = norm(q.trim());
+  const hits: Hit[] = term
+    ? [
+        ...clients
+          .filter((c) => !c.archived && norm(c.name).includes(term))
+          .slice(0, 3)
+          .map((c): Hit => ({ kind: "client", id: c.id, name: c.name, color: c.color })),
+        ...tasks
+          .filter((t) => norm(`${taskPath(t, tasks, clients)} ${t.tema}`).includes(term))
+          .slice(0, 7)
+          .map((t): Hit => ({
+            kind: "task",
+            id: t.id,
+            name: t.name,
+            path:
+              taskPath(t, tasks, clients).split(" · ").slice(1).join(" · ") +
+              (t.tema ? ` · ${t.tema}` : ""),
+          })),
+      ]
     : [];
-  const hitsP = term ? clients.filter((c) => norm(c.name).includes(norm(term))).slice(0, 3) : [];
+  const clientOf = (h: Hit) =>
+    h.kind === "task"
+      ? clients.find((c) => c.id === tasks.find((t) => t.id === h.id)?.clientId)
+      : undefined;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+        setOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => setActive(0), [term]);
+  useEffect(() => {
+    list.current?.querySelector(`[data-hit="${active}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  const choose = (h: Hit | undefined) => {
+    if (!h) return;
+    if (h.kind === "client") void navigate({ to: "/clientes/$id", params: { id: h.id } });
+    else openTask(h.id);
+    setQ("");
+    setOpen(false);
+    input.current?.blur();
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setQ("");
+      setOpen(false);
+      input.current?.blur();
+    } else if (e.key === "ArrowDown" && hits.length) {
+      e.preventDefault();
+      setOpen(true);
+      setActive((i) => (i + 1) % hits.length);
+    } else if (e.key === "ArrowUp" && hits.length) {
+      e.preventDefault();
+      setActive((i) => (i - 1 + hits.length) % hits.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      choose(hits[active]);
+    }
+  };
+  const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
   return (
     <div className="relative w-full max-w-md">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
       <input
+        ref={input}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => {
+          setQ(e.target.value);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={onKeyDown}
         placeholder="Buscar tarefas, etapas, clientes…"
-        className="input pl-9 bg-surface"
+        className="input bg-surface pl-9 pr-16"
+        role="combobox"
+        aria-expanded={open && !!term}
+        aria-controls="search-results"
+        aria-activedescendant={open && hits[active] ? `search-hit-${active}` : undefined}
+        aria-label="Buscar (Ctrl+K)"
       />
-      {term && (
-        <div className="absolute left-0 right-0 top-full z-50 mt-1.5 rounded-xl border border-line bg-raised p-1 shadow-pop">
-          {hitsP.map((p) => (
+      {!q && (
+        <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-line bg-raised px-1.5 py-0.5 font-sans text-[11px] text-ink-3">
+          {isMac ? "⌘K" : "Ctrl K"}
+        </kbd>
+      )}
+      {open && term && (
+        <div
+          ref={list}
+          id="search-results"
+          role="listbox"
+          onMouseDown={(e) => e.preventDefault()}
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
+        >
+          {hits.map((h, i) => (
             <button
-              key={p.id}
-              onClick={() => {
-                navigate({ to: "/clientes/$id", params: { id: p.id } });
-                setQ("");
-              }}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 hover:bg-hover text-[13px]"
+              key={`${h.kind}-${h.id}`}
+              id={`search-hit-${i}`}
+              data-hit={i}
+              role="option"
+              aria-selected={i === active}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => choose(h)}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left",
+                i === active ? "bg-hover" : "hover:bg-hover",
+              )}
             >
-              <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: p.color }} />
-              {p.name}
-              <span className="ml-auto text-[11px] text-ink-3">Cliente</span>
+              {h.kind === "client" ? (
+                <>
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+                    style={{ background: h.color }}
+                  />
+                  <span className="text-[13px]">{h.name}</span>
+                  <span className="ml-auto text-[11px] text-ink-3">Cliente</span>
+                </>
+              ) : (
+                <>
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ background: clientOf(h)?.color }}
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span className="truncate text-[13px]">{h.name}</span>
+                    <span className="truncate text-[11.5px] text-ink-3">{h.path}</span>
+                  </span>
+                </>
+              )}
             </button>
           ))}
-          {hitsT.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => {
-                openTask(t.id);
-                setQ("");
-              }}
-              className="flex w-full flex-col items-start rounded-lg px-3 py-2 hover:bg-hover"
-            >
-              <span className="text-[13px]">{t.name}</span>
-              <span className="max-w-full truncate text-[11.5px] text-ink-3">
-                {taskPath(t, tasks, clients).split(" · ").slice(1).join(" · ")}
-                {t.tema && ` · ${t.tema}`}
-              </span>
-            </button>
-          ))}
-          {!hitsP.length && !hitsT.length && (
-            <p className="px-3 py-2 text-[13px] text-ink-3">Nenhum resultado.</p>
+          {!hits.length && <p className="px-3 py-2 text-[13px] text-ink-3">Nenhum resultado.</p>}
+          {hits.length > 0 && (
+            <p className="flex gap-3 border-t border-line px-3 pb-1 pt-2 text-[11px] text-ink-3">
+              <span>↑↓ navegar</span>
+              <span>Enter abrir</span>
+              <span>Esc fechar</span>
+            </p>
           )}
         </div>
       )}
@@ -450,7 +572,15 @@ export function Layout() {
     });
   };
   const { pathname } = useLocation();
+  const me = useMe();
+  const guest = useIsGuest();
   useEffect(() => useStore.getState().openTask(null), [pathname]);
+  if (guest) {
+    const home = me.guestClientId ? `/clientes/${me.guestClientId}` : null;
+    if (!home) return <GuestWithoutClient />;
+    if (pathname !== home)
+      return <Navigate to="/clientes/$id" params={{ id: me.guestClientId! }} replace />;
+  }
   return (
     <div className="flex h-full">
       <aside
@@ -493,7 +623,7 @@ export function Layout() {
             <SearchBox />
           </div>
           <div className="flex-1 sm:hidden" />
-          {pathname !== "/horas" && <TimerChip />}
+          {pathname !== "/horas" && !guest && <TimerChip />}
           <Notifications />
           <UserMenu />
         </header>
@@ -503,6 +633,27 @@ export function Layout() {
       </div>
       <TaskDrawer />
       <TimerFlowDialogs />
+    </div>
+  );
+}
+
+/** a guest whose client was deleted: nothing to show */
+function GuestWithoutClient() {
+  return (
+    <div className="grid h-full place-items-center p-8 text-center">
+      <div className="max-w-sm space-y-3">
+        <h1 className="text-[20px] font-semibold">Nenhum cliente disponível</h1>
+        <p className="text-[13.5px] text-ink-2">
+          Seu acesso de convidado não está ligado a nenhum cliente no momento. Fale com a equipe da
+          Idônea.
+        </p>
+        {isCloud && (
+          <button className="btn-outline" onClick={() => void supabase?.auth.signOut()}>
+            <LogOut className="h-4 w-4" />
+            Sair
+          </button>
+        )}
+      </div>
     </div>
   );
 }

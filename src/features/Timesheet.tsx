@@ -143,7 +143,7 @@ const FIELD_LABELS: Record<string, string> = {
 };
 
 export function EditHistory({ e }: { e: TimeEntry }) {
-  const users = useStore((s) => s.users);
+  const users = useStore((s) => s.people);
   const clients = useStore((s) => s.clients);
   const tasks = useStore((s) => s.tasks);
   const tags = useStore((s) => s.tags);
@@ -200,7 +200,7 @@ function EntryRow({ e }: { e: TimeEntry }) {
   const now = useNow();
   const editable = canEditEntry(e, me);
   const running = !e.end;
-  const owner = s.users.find((u) => u.id === e.userId);
+  const owner = s.people.find((u) => u.id === e.userId);
   const client = s.clients.find((x) => x.id === e.clientId);
   const task = s.tasks.find((x) => x.id === e.taskId);
   const up = (patch: Partial<TimeEntry>) => s.updateEntry(e.id, patch);
@@ -656,11 +656,14 @@ export default function Timesheet() {
             className="input h-9 w-48"
           >
             <option value="all">Toda a equipe</option>
-            {s.users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
+            {s.people
+              .filter((u) => u.role !== "convidado")
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                  {u.active === false ? " (removido)" : ""}
+                </option>
+              ))}
           </select>
         )}
         <Segmented

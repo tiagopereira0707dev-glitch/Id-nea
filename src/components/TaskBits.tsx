@@ -1,7 +1,7 @@
 import { Check, MessageSquare, ListChecks, Link2 } from "lucide-react";
-import { useStore } from "@/store/useStore";
+import { useIsGuest, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
-import { cn, dayLabel, isOverdue } from "@/lib/utils";
+import { cn, dateTimeLabel, dayLabel, isOverdue } from "@/lib/utils";
 import { Avatar, Popover } from "@/components/common";
 
 export function DoneToggle({ task, size = 18 }: { task: Task; size?: number }) {
@@ -10,8 +10,10 @@ export function DoneToggle({ task, size = 18 }: { task: Task; size?: number }) {
   const done = statuses.find((x) => x.id === task.statusId)?.done;
   const doneId = statuses.find((x) => x.done)?.id;
   const firstId = [...statuses].sort((a, b) => a.order - b.order)[0]?.id;
+  const guest = useIsGuest();
   return (
     <button
+      disabled={guest}
       onClick={(e) => {
         e.stopPropagation();
         updateTask(task.id, { statusId: (done ? firstId : doneId) ?? task.statusId });
@@ -21,6 +23,7 @@ export function DoneToggle({ task, size = 18 }: { task: Task; size?: number }) {
         done
           ? "bg-ok border-ok text-white"
           : "border-ink-3 text-transparent hover:border-ok hover:text-ok",
+        guest && "cursor-default hover:border-ink-3 hover:text-transparent",
       )}
       style={{ width: size, height: size }}
       aria-label={done ? "Reabrir tarefa" : "Concluir tarefa"}
@@ -37,13 +40,13 @@ export function useTaskDone(task: Task) {
 /** Work date, Asana-style: green "Hoje", red when overdue and not finished. */
 export function WorkDate({ task }: { task: Task }) {
   const done = useTaskDone(task);
-  const label = dayLabel(task.workDate);
+  const label = dateTimeLabel(task.workDate, task.workTime);
   if (!label) return <span className="text-ink-3">—</span>;
   return (
     <span
       className={cn(
         "text-[13px]",
-        !done && label === "Hoje" && "text-ok font-medium",
+        !done && dayLabel(task.workDate) === "Hoje" && "text-ok font-medium",
         !done && isOverdue(task.workDate) && "text-danger",
       )}
     >
@@ -56,7 +59,15 @@ export function AssigneePicker({ task, withName = true }: { task: Task; withName
   const users = useStore((s) => s.users);
   const client = useStore((s) => s.clients.find((c) => c.id === task.clientId));
   const updateTask = useStore((s) => s.updateTask);
-  const u = users.find((x) => x.id === task.assigneeId);
+  const u = useStore((s) => s.people.find((x) => x.id === task.assigneeId));
+  const guest = useIsGuest();
+  if (guest)
+    return (
+      <span className="flex min-w-0 items-center gap-2 px-1 h-7">
+        <Avatar user={u} size={22} />
+        {withName && <span className="truncate text-[13px]">{u?.name ?? ""}</span>}
+      </span>
+    );
   return (
     <Popover
       trigger={

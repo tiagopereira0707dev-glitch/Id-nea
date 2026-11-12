@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMe, useStore } from "@/store/useStore";
+import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import type { Section } from "@/lib/types";
 import { Modal, Popover } from "@/components/common";
 import { TaskTable, type TaskGroup } from "@/components/TaskTable";
@@ -78,6 +78,7 @@ function DeleteSectionModal({
 export function ListView({ clientId, filters }: { clientId: string; filters: Filters }) {
   const s = useStore();
   const me = useMe();
+  const guest = useIsGuest();
   const worked = useWorkedByTask();
   const [deleting, setDeleting] = useState<Section | null>(null);
   const sections = s.sections
@@ -174,22 +175,27 @@ export function ListView({ clientId, filters }: { clientId: string; filters: Fil
         nestSteps
         totalLabel="Horas das tarefas"
         totalTitle="Soma das tarefas e etapas desta seção. Atividades livres do cliente (sem tarefa) não entram aqui."
-        onMove={(id, sectionId, beforeId) => s.moveTask(id, sectionId, beforeId)}
-        onAddTask={
-          isFiltered
-            ? undefined
-            : (sectionId, name) => s.addTask({ clientId, sectionId, name, assigneeId: me.id })
+        onMove={
+          guest ? undefined : (id, sectionId, beforeId) => s.moveTask(id, sectionId, beforeId)
         }
-        groupMenu={sectionMenu}
-        onRenameGroup={s.renameSection}
+        onAddTask={
+          isFiltered || guest
+            ? undefined
+            : (sectionId, name) => s.quickAddTask({ clientId, sectionId, name, assigneeId: me.id })
+        }
+        groupMenu={guest ? undefined : sectionMenu}
+        onRenameGroup={guest ? undefined : s.renameSection}
+        emptyText="Nenhuma tarefa por aqui ainda."
         toolbar={
-          <button
-            onClick={() => s.addSection(clientId, "Nova seção")}
-            className="btn-outline mr-auto h-9"
-          >
-            <Plus className="h-4 w-4" />
-            Adicionar seção
-          </button>
+          guest ? undefined : (
+            <button
+              onClick={() => s.addSection(clientId, "Nova seção")}
+              className="btn-outline mr-auto h-9"
+            >
+              <Plus className="h-4 w-4" />
+              Adicionar seção
+            </button>
+          )
         }
       />
       <DeleteSectionModal

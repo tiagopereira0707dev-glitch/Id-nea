@@ -5,6 +5,7 @@ import type {
   Activity,
   Client,
   Comment,
+  Holiday,
   MyPlacement,
   MySection,
   Notification,
@@ -18,6 +19,7 @@ import type {
   User,
   ViewFilters,
 } from "./types";
+import { nationalHolidays } from "./recurrence";
 
 const day = (offset: number) => format(addDays(new Date(), offset), "yyyy-MM-dd");
 const at = (offset: number, h: number, m = 0) =>
@@ -54,6 +56,24 @@ export const seedUsers: User[] = [
     role: "membro",
     color: "#7A4FD6",
   },
+];
+
+/** everyone in the demo, including a guest of Vitta Saúde (read-only, one client) */
+export const seedPeople: User[] = [
+  ...seedUsers,
+  {
+    id: "u-carla",
+    name: "Carla Mendes",
+    email: "carla@vittasaude.com.br",
+    role: "convidado",
+    color: "#2BB5A0",
+    guestClientId: "c-vitta",
+  },
+];
+
+export const seedHolidays: Holiday[] = [
+  ...nationalHolidays(new Date().getFullYear()),
+  ...nationalHolidays(new Date().getFullYear() + 1),
 ];
 
 export const seedClients: Client[] = [

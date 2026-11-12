@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  AlertTriangle,
   ArrowDown,
   ArrowUp,
   Check,
@@ -13,12 +12,14 @@ import {
   Tag as TagIcon,
   X,
 } from "lucide-react";
-import { useMe, useStore } from "@/store/useStore";
+import { toast } from "sonner";
+import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { chipStyle, cn, dayLabel, fmtHM, isOverdue } from "@/lib/utils";
 import { Popover, StatusSelect, UrgentTag } from "./common";
 import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
 import { HoursInput } from "./HoursInput";
+import { DateField } from "./DatePicker";
 import { childrenOf, rollup } from "@/lib/tasks";
 
 // ---------------------------------------------------------------------------
@@ -192,66 +193,24 @@ function ColumnsMenu({
 // Editable cells
 // ---------------------------------------------------------------------------
 
-function DateCell({
-  value,
-  onChange,
-  tone,
-}: {
-  value: string | null;
-  onChange: (v: string | null) => void;
-  tone?: "today-ok" | "late" | undefined;
-}) {
-  const label = dayLabel(value);
-  return (
-    <Popover
-      trigger={
-        <button
-          className={cn(
-            "flex h-7 w-full items-center gap-1.5 truncate rounded-md px-1.5 text-left text-[13px] hover:bg-hover",
-            !label && "text-ink-3/0 hover:text-ink-3",
-            tone === "today-ok" && "font-medium text-ok",
-            tone === "late" && "text-danger",
-          )}
-        >
-          {tone === "late" && label && <AlertTriangle className="h-3.5 w-3.5 shrink-0" />}
-          {label || "Definir"}
-        </button>
-      }
-    >
-      {(close) => (
-        <div className="w-56 space-y-2 p-3">
-          <input
-            type="date"
-            autoFocus
-            value={value ?? ""}
-            onChange={(e) => {
-              onChange(e.target.value || null);
-              close();
-            }}
-            className="input"
-          />
-          {value && (
-            <button
-              onClick={() => {
-                onChange(null);
-                close();
-              }}
-              className="btn-ghost h-8 w-full"
-            >
-              <X className="h-3.5 w-3.5" />
-              Limpar data
-            </button>
-          )}
-        </div>
-      )}
-    </Popover>
-  );
-}
-
 export function TaskTagsCell({ task }: { task: Task }) {
   const tags = useStore((s) => s.tags);
   const updateTask = useStore((s) => s.updateTask);
+  const guest = useIsGuest();
   const current = task.tagIds ?? [];
+  if (guest)
+    return (
+      <span className="flex h-7 w-full min-w-0 items-center gap-1 overflow-hidden px-1">
+        {current.map((id) => {
+          const t = tags.find((x) => x.id === id);
+          return t ? (
+            <span key={id} className="chip h-5 shrink-0 text-[11px]" style={chipStyle(t.color)}>
+              {t.name}
+            </span>
+          ) : null;
+        })}
+      </span>
+    );
   return (
     <Popover
       trigger={
@@ -319,12 +278,26 @@ function Cell({
   const updateTask = useStore((s) => s.updateTask);
   const client = useStore((s) => s.clients.find((c) => c.id === task.clientId));
   const done = useTaskDone(task);
+  const guest = useIsGuest();
   switch (col) {
     case "workDate":
       return (
-        <DateCell
-          value={task.workDate}
-          onChange={(v) => updateTask(task.id, { workDate: v })}
+        <DateField
+          readOnly={guest}
+          allowRepeat
+          ariaLabel={`Data de trabalho de ${task.name}`}
+          value={{
+            date: task.workDate,
+            time: task.workTime ?? null,
+            recurrence: task.recurrence ?? null,
+          }}
+          onChange={(v) =>
+            updateTask(task.id, {
+              workDate: v.date,
+              workTime: v.date ? v.time : null,
+              recurrence: v.date ? (v.recurrence ?? null) : null,
+            })
+          }
           tone={
             done
               ? undefined
@@ -342,9 +315,13 @@ function Cell({
         !!task.dueDate &&
         (isOverdue(task.dueDate) || (!!task.workDate && task.workDate > task.dueDate));
       return (
-        <DateCell
-          value={task.dueDate}
-          onChange={(v) => updateTask(task.id, { dueDate: v })}
+        <DateField
+          readOnly={guest}
+          ariaLabel={`Prazo máximo de ${task.name}`}
+          value={{ date: task.dueDate, time: task.dueTime ?? null }}
+          onChange={(v) =>
+            updateTask(task.id, { dueDate: v.date, dueTime: v.date ? v.time : null })
+          }
           tone={late ? "late" : undefined}
         />
       );
@@ -438,7 +415,8 @@ export function TaskTable({
   worked: Map<string, number>;
   /** enables drag and drop; beforeId null = end of group */
   onMove?: ((taskId: string, groupId: string, beforeId: string | null) => void) | undefined;
-  onAddTask?: ((groupId: string, name: string) => void) | undefined;
+  /** quick create; resolving false keeps the typed text so it can be tried again */
+  onAddTask?: ((groupId: string, name: string) => void | Promise<boolean>) | undefined;
   groupMenu?: ((group: TaskGroup, index: number) => ReactNode) | undefined;
   onRenameGroup?: ((groupId: string, name: string) => void) | undefined;
   toolbar?: ReactNode;
@@ -450,7 +428,11 @@ export function TaskTable({
   totalTitle?: string;
 }) {
   const { prefs, setPrefs, reset } = useColumnPrefs(storageKey, defaultColumns);
-  const cols = prefs.order.filter((c) => !prefs.hidden.includes(c));
+  const guest = useIsGuest();
+  // guests never see hours
+  const cols = prefs.order.filter(
+    (c) => !prefs.hidden.includes(c) && !(guest && (c === "estimate" || c === "worked")),
+  );
   const width = (c: ColumnId | "name") =>
     prefs.widths[c] ?? (c === "name" ? 300 : COLUMN_DEFS[c].width);
   const template = [
@@ -639,7 +621,7 @@ function Group({
   template: string;
   worked: Map<string, number>;
   onMove?: ((taskId: string, groupId: string, beforeId: string | null) => void) | undefined;
-  onAddTask?: ((groupId: string, name: string) => void) | undefined;
+  onAddTask?: ((groupId: string, name: string) => void | Promise<boolean>) | undefined;
   menu: ReactNode;
   onRename?: ((groupId: string, name: string) => void) | undefined;
   totLabelIdx: number;
@@ -800,10 +782,20 @@ function Group({
                     value={adding}
                     onChange={(e) => setAdding(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && adding.trim()) {
-                        onAddTask(group.id, adding.trim());
-                        setAdding("");
-                      }
+                      if (e.key !== "Enter" || !adding.trim()) return;
+                      const typed = adding.trim();
+                      setAdding("");
+                      const saved = onAddTask(group.id, typed);
+                      if (!saved) return;
+                      void saved.then((ok) => {
+                        if (ok) return;
+                        // keep what was typed (unless something new is already there)
+                        setAdding((cur) => cur || typed);
+                        toast.error(`Não foi possível salvar “${typed}”.`, {
+                          description:
+                            "O texto continua no campo. Confira a conexão e pressione Enter para tentar de novo.",
+                        });
+                      });
                     }}
                     placeholder="Adicionar uma tarefa"
                     className="w-full bg-transparent outline-none placeholder:text-ink-3"

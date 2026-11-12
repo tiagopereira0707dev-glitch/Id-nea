@@ -17,6 +17,11 @@ function CloudApp() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [attempt, setAttempt] = useState(0);
   const userId = session?.user.id;
+  // an admin can remove the access while the app is open: the profile change arrives in real time
+  const removed = useStore((s) => {
+    const me = s.people.find((u) => u.id === userId);
+    return !!me && me.active === false;
+  });
 
   useEffect(() => {
     if (!supabase) return;
@@ -36,7 +41,9 @@ function CloudApp() {
     reloadAll(userId)
       .then(() => {
         if (cancelled) return;
-        const hasProfile = useStore.getState().users.some((u) => u.id === userId);
+        const hasProfile = useStore
+          .getState()
+          .people.some((u) => u.id === userId && u.active !== false);
         setPhase(hasProfile ? "ready" : "no-profile");
         if (hasProfile) stop = startSync(userId);
       })
@@ -56,6 +63,19 @@ function CloudApp() {
   if (recovering) return <ResetPassword onDone={() => setRecovering(false)} />;
   if (!session) return <Login />;
   if (phase === "loading") return <Splash />;
+  if (phase === "ready" && removed) {
+    return (
+      <AuthShell
+        title="Acesso removido"
+        subtitle="Um administrador removeu o seu acesso a esta área de trabalho. Se foi um engano, fale com a equipe da Idônea."
+      >
+        <button className="btn-outline" onClick={signOut}>
+          <LogOut className="h-4 w-4" />
+          Sair
+        </button>
+      </AuthShell>
+    );
+  }
   if (phase !== "ready") {
     return (
       <AuthShell
