@@ -39,7 +39,7 @@ src/
 | `/horas` | Controle de horas — barra rápida, registros por dia, visão semanal, lançamento manual |
 | `/relatorios` | Relatórios resumido e detalhado, exportação CSV / XLSX / PDF |
 | `/visoes/$id` | Visão salva — filtros combinados (responsável, projeto/cliente, status, datas, etiquetas), agrupamento e ordenação |
-| `/configuracoes` | (admin) Logo, status, etiquetas, modelos de tarefa, equipe e permissões, migração Asana/Clockify |
+| `/configuracoes` | (admin) Logo, status, etiquetas, modelos de tarefa, equipe e convidados (abas por situação, busca, remover/restaurar acesso), feriados, migração Asana/Clockify |
 
 ## Regras de negócio
 
@@ -47,7 +47,8 @@ src/
 - **Horas sem duplicar**: cada apontamento pertence a uma tarefa ou etapa; a tarefa principal mostra a soma das etapas, e os totais do cliente/relatórios contam cada apontamento uma vez.
 - **Modelos**: admins mantêm modelos (posts, sites, e-mails…). Aplicar um modelo copia as etapas — editar a tarefa não muda o modelo, e editar o modelo não muda tarefas já criadas.
 
-- **Duas datas**: data de trabalho (o "Data de conclusão" do Asana) e prazo máx.; alerta quando a data de trabalho passa do prazo.
+- **Duas datas**: data de trabalho (o "Data de conclusão" do Asana) e prazo máx.; alerta quando a data de trabalho passa do prazo. O mesmo seletor nos dois campos abre com um clique em qualquer parte da célula: escolher, digitar (dd/mm/aaaa) ou limpar; horário opcional, exibido como "Hoje, 14:00" no fuso da Idônea (America/Sao_Paulo).
+- **Recorrência** (na data de trabalho): diária (opcionalmente só dias úteis), semanal (dias da semana) ou mensal (dia fixo ou Nº/último dia útil), a cada N. Ao concluir, a próxima ocorrência é criada com a nova data, o mesmo horário e as etapas; a regra passa para a nova tarefa. Dias úteis = segunda a sexta sem os feriados de Configurações → Feriados.
 - **Urgente é etiqueta**, não status — a tarefa pode ser urgente e continuar "Em revisão".
 - **Status editáveis pelo admin** (nome, cor, ordem, se finaliza): Pendente, Faltam informações, Alteração, Em andamento, Revisão, Enviar para aprovação, Publicar, Publicado/Finalizado, Cobrar.
 - **Um cronômetro ativo por usuário**; o tempo é calculado a partir do `start` gravado, então fechar o navegador não perde horas.
@@ -58,7 +59,11 @@ src/
 - **Edição de horas**: membro edita os próprios registros só no mesmo dia; depois disso apenas admin, com histórico (quem, quando, antes → depois).
 - **Estimado × trabalhado** na tarefa, na seção e nos relatórios.
 - **Horas sem decimais**: estimativas, colunas, totais e relatórios em horas e minutos ("1 h 30 min"); a estimativa é informada em horas + minutos. Timer e apontamentos ficam em `00:00:00`, com os segundos preservados — editar só a descrição nunca muda a duração.
-- Perfis **Administrador** e **Membro**. No modo demonstração, o seletor "Entrar como" no avatar troca de perfil.
+- Perfis **Administrador**, **Membro** e **Convidado**. Toda a equipe interna vê, busca e abre todos os clientes (a equipe do cliente só alimenta os seletores); "Minhas tarefas" continua pessoal. O convidado acompanha um único cliente, somente leitura: tarefas, etapas e os anexos liberados (ícone de olho) — sem horas, relatórios, comentários, histórico ou configurações, também na busca, em links diretos e no download.
+- **Remover acesso**: com confirmação; a pessoa perde o acesso na hora (mesmo com o app aberto), tarefas em aberto podem ser transferidas, o timer em andamento é encerrado e o histórico (tarefas, comentários, anexos, horas) continua. Convites pendentes podem ser cancelados; o último administrador ativo não pode ser removido nem rebaixado.
+- **Busca**: Ctrl+K (⌘K) de qualquer tela; ↑/↓, Enter e Esc. Ignora acentos e mostra o cliente de cada resultado.
+- **Gravação em ordem**: as escritas no banco são enviadas em fila; se a criação rápida falhar, o aviso aparece na hora e o texto volta ao campo.
+- No modo demonstração, o seletor "Entrar como" no avatar troca de perfil (inclui uma convidada da Vitta Saúde).
 
 ## Backend (Supabase)
 
@@ -72,7 +77,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
    - `20261016120000_init.sql` — tabelas, RLS, gatilhos, buckets de storage, realtime, status e etiquetas padrão;
    - `20261021120000_my_tasks_views.sql` — etiquetas nas tarefas, seções pessoais de "Minhas tarefas" e visões salvas;
    - `20261023120000_clients_subtasks_templates.sql` — clientes no lugar de projetos (converte os dados existentes), subtarefas reais, modelos de tarefa e caixa fixa em "Minhas tarefas";
-   - `20261027120000_view_manual_order.sql` — "Ordem manual" nas visões salvas.
+   - `20261027120000_view_manual_order.sql` — "Ordem manual" nas visões salvas;
+   - `20261112120000_team_guests_recurrence.sql` — convidados, remoção de acesso, horário e recorrência nas tarefas, feriados, RLS revisada.
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
 5. Variáveis de ambiente (`.env.example`): no Lovable em *Build secrets*; na VPS no `.env` do build.
@@ -87,8 +93,10 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 | Membro lança/edita/exclui horas só no mesmo dia (fuso America/Sao_Paulo); parar timer que virou a noite é permitido | `guard_time_entry` |
 | Histórico de alterações de horas (quem, quando, antes → depois) | `audit_time_entry` → `time_entry_edits` |
 | Histórico da tarefa e notificações (atribuição, menção, comentário) | `track_task`, `track_comment` |
-| Leitura para toda a equipe; configuração só admin; membro vê apenas as próprias horas | políticas RLS |
-| Anexos privados (URL assinada, 10 min); logo em bucket público | buckets `attachments` e `branding` |
+| Leitura para a equipe interna ativa; convidado só o próprio cliente (tarefas e anexos liberados); removido não lê nem grava nada; configuração só admin; membro vê apenas as próprias horas | políticas RLS + `is_internal()`, `guest_client()` |
+| Remover acesso (transferir tarefas, encerrar timer) e restaurar | `remove_member`, `restore_member` |
+| Sempre um administrador ativo | `keep_one_admin` (trigger em `profiles`) |
+| Anexos privados (URL assinada, 10 min; convidado só baixa os liberados); logo em bucket público | buckets `attachments` e `branding` |
 | Seções de "Minhas tarefas" são de cada pessoa (uma caixa fixa); visões salvas privadas ou compartilhadas | RLS em `my_sections`, `my_task_places`, `saved_views`; índice `my_sections_one_inbox` |
 | Modelos: leitura para a equipe, edição só admin; excluir uma tarefa exclui suas etapas | RLS em `task_templates`; `tasks.parent_id on delete cascade` |
 
