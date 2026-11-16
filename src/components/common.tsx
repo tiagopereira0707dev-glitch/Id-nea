@@ -138,6 +138,16 @@ export function Avatar({
         style={{ width: size, height: size }}
       />
     );
+  if (user.avatarUrl)
+    return (
+      <img
+        src={user.avatarUrl}
+        alt=""
+        title={user.name}
+        className={cn("shrink-0 rounded-full object-cover", ring && "ring-2 ring-surface")}
+        style={{ width: size, height: size }}
+      />
+    );
   return (
     <span
       title={user.name}

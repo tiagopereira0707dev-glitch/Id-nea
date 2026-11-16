@@ -101,7 +101,7 @@ export function AuthShell({
   );
 }
 
-export default function Login() {
+export default function Login({ notice }: { notice?: string | null }) {
   const [mode, setMode] = useState<Mode>("entrar");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -159,6 +159,11 @@ export default function Login() {
 
   return (
     <AuthShell title={titles[mode][0]} subtitle={titles[mode][1]}>
+      {notice && mode === "entrar" && (
+        <p className="mb-4 rounded-lg border border-brand/30 bg-brand/10 px-3 py-2.5 text-[13px] text-ink">
+          {notice}
+        </p>
+      )}
       <form onSubmit={submit} className="space-y-4">
         {mode === "cadastrar" && (
           <label className="block space-y-1.5">

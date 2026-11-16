@@ -11,12 +11,37 @@ import { Splash } from "./common";
 
 type Phase = "loading" | "ready" | "no-profile" | "error";
 
+/** "iat" claim of the access token (seconds) */
+function tokenIssuedAt(token: string): number | null {
+  try {
+    const payload = JSON.parse(
+      atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/")),
+    ) as {
+      iat?: number;
+    };
+    return payload.iat ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function CloudApp() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [recovering, setRecovering] = useState(false);
   const [phase, setPhase] = useState<Phase>("loading");
   const [attempt, setAttempt] = useState(0);
   const userId = session?.user.id;
+  const [notice, setNotice] = useState<string | null>(null);
+  // "encerrar todas as sessões" (here or by an admin) arrives in real time: sign this browser out
+  const revokedAt = useStore((s) => s.people.find((u) => u.id === userId)?.sessionsRevokedAt);
+  useEffect(() => {
+    if (!session || !revokedAt) return;
+    const iat = tokenIssuedAt(session.access_token);
+    if (iat && iat < Math.floor(Date.parse(revokedAt) / 1000)) {
+      setNotice("Sua sessão foi encerrada. Entre novamente para continuar.");
+      void supabase?.auth.signOut({ scope: "local" });
+    }
+  }, [session, revokedAt]);
   // an admin can remove the access while the app is open: the profile change arrives in real time
   const removed = useStore((s) => {
     const me = s.people.find((u) => u.id === userId);
@@ -61,7 +86,7 @@ function CloudApp() {
 
   if (session === undefined) return <Splash />;
   if (recovering) return <ResetPassword onDone={() => setRecovering(false)} />;
-  if (!session) return <Login />;
+  if (!session) return <Login notice={notice} />;
   if (phase === "loading") return <Splash />;
   if (phase === "ready" && removed) {
     return (

@@ -18,6 +18,11 @@ export interface User {
   removedAt?: string | null;
   /** the only client a guest can see */
   guestClientId?: string | null;
+  /** "Meu perfil" */
+  title?: string;
+  avatarUrl?: string | null;
+  /** tokens issued before this moment are no longer accepted ("encerrar todas as sessões") */
+  sessionsRevokedAt?: string | null;
 }
 
 export interface Client {
@@ -149,7 +154,33 @@ export interface Comment {
   userId: string;
   text: string;
   createdAt: string;
+  /** local only: still being saved */
+  pending?: boolean;
 }
+
+/** an unsent comment, per person and conversation */
+export interface Draft {
+  userId: string;
+  taskId: string;
+  body: string;
+  updatedAt: string;
+}
+
+export type NotificationKind = "mention" | "assignment" | "update" | "draft";
+
+export interface NotificationPrefs {
+  mentions: boolean;
+  assignments: boolean;
+  updates: boolean;
+  drafts: boolean;
+}
+
+export const DEFAULT_PREFS: NotificationPrefs = {
+  mentions: true,
+  assignments: true,
+  updates: false,
+  drafts: true,
+};
 
 export interface Activity {
   id: string;
@@ -171,8 +202,11 @@ export interface Invite {
 export interface Notification {
   id: string;
   userId: string;
+  kind: NotificationKind;
   text: string;
   taskId: string | null;
+  /** mentions open straight at the comment */
+  commentId?: string | null;
   read: boolean;
   createdAt: string;
 }

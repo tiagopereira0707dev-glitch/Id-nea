@@ -6,11 +6,13 @@ import type {
   Attachment,
   Client,
   Comment,
+  Draft,
   Holiday,
   Invite,
   MyPlacement,
   MySection,
   Notification,
+  NotificationPrefs,
   SavedView,
   Section,
   Status,
@@ -32,6 +34,9 @@ interface ProfileRow {
   active: boolean;
   removed_at: string | null;
   guest_client_id: string | null;
+  title: string | null;
+  avatar_url: string | null;
+  sessions_revoked_at: string | null;
 }
 interface ClientRow {
   id: string;
@@ -123,6 +128,8 @@ interface ActivityRow {
 interface NotificationRow {
   id: string;
   user_id: string;
+  kind: Notification["kind"] | null;
+  comment_id: string | null;
   text: string;
   task_id: string | null;
   read: boolean;
@@ -206,6 +213,8 @@ export interface Snapshot {
   savedViews: SavedView[];
   templates: TaskTemplate[];
   holidays: Holiday[];
+  prefs: NotificationPrefs | null;
+  drafts: Draft[];
   logo: string | null;
 }
 
@@ -253,6 +262,9 @@ export const loaders = {
       active: r.active,
       removedAt: r.removed_at,
       guestClientId: r.guest_client_id,
+      title: r.title ?? "",
+      avatarUrl: r.avatar_url,
+      sessionsRevokedAt: r.sessions_revoked_at,
     }));
   },
   async clients() {
@@ -364,6 +376,8 @@ export const loaders = {
       .map((r): Notification => ({
         id: r.id,
         userId: r.user_id,
+        kind: r.kind ?? (r.text.includes("mencionou") ? "mention" : "assignment"),
+        commentId: r.comment_id,
         text: r.text,
         taskId: r.task_id,
         read: r.read,
@@ -427,6 +441,30 @@ export const loaders = {
     if (error) return [];
     return (data as Holiday[]).map((r) => ({ date: r.date, name: r.name }));
   },
+  /** own notification preferences (null = defaults); tolerant before the 16 Nov migration */
+  async prefs() {
+    const { data, error } = await db().from("notification_prefs").select("*").maybeSingle();
+    if (error || !data) return null;
+    const r = data as NotificationPrefs;
+    return {
+      mentions: r.mentions,
+      assignments: r.assignments,
+      updates: r.updates,
+      drafts: r.drafts,
+    };
+  },
+  async drafts() {
+    const { data, error } = await db().from("comment_drafts").select("*");
+    if (error) return [];
+    return (data as { user_id: string; task_id: string; body: string; updated_at: string }[]).map(
+      (r): Draft => ({
+        userId: r.user_id,
+        taskId: r.task_id,
+        body: r.body,
+        updatedAt: r.updated_at,
+      }),
+    );
+  },
   async settings() {
     const { data } = await db().from("app_settings").select("logo_url").eq("id", 1).maybeSingle();
     return (data?.logo_url as string | null) ?? null;
@@ -451,6 +489,8 @@ export async function loadSnapshot(): Promise<Snapshot> {
     savedViews,
     templates,
     holidays,
+    prefs,
+    drafts,
     logo,
   ] = await Promise.all([
     loaders.users(),
@@ -469,6 +509,8 @@ export async function loadSnapshot(): Promise<Snapshot> {
     loaders.savedViews(),
     loaders.templates(),
     loaders.holidays(),
+    loaders.prefs(),
+    loaders.drafts(),
     loaders.settings(),
   ]);
   return {
@@ -488,6 +530,8 @@ export async function loadSnapshot(): Promise<Snapshot> {
     savedViews,
     templates,
     holidays,
+    prefs,
+    drafts,
     logo,
   };
 }
@@ -803,6 +847,57 @@ export const remote = {
       }),
     ),
   deleteView: (id: string) => run(db().from("saved_views").delete().eq("id", id)),
+
+  markNotificationRead: (id: string) =>
+    run(db().from("notifications").update({ read: true }).eq("id", id)),
+  savePrefs: (userId: string, p: NotificationPrefs) =>
+    run(
+      db()
+        .from("notification_prefs")
+        .upsert({ user_id: userId, ...p }),
+    ),
+  upsertDraft: (d: Draft) =>
+    run(
+      db().from("comment_drafts").upsert({
+        user_id: d.userId,
+        task_id: d.taskId,
+        body: d.body,
+        updated_at: d.updatedAt,
+      }),
+    ),
+  deleteDraft: (userId: string, taskId: string) =>
+    run(db().from("comment_drafts").delete().eq("user_id", userId).eq("task_id", taskId)),
+  remindMyDrafts: () => run(db().rpc("remind_my_drafts")),
+
+  // profile & sessions
+  updateProfile: (
+    id: string,
+    patch: { name?: string; title?: string; avatarUrl?: string | null },
+  ) => {
+    const r: Record<string, unknown> = {};
+    if (patch.name !== undefined) r["name"] = patch.name;
+    if (patch.title !== undefined) r["title"] = patch.title;
+    if (patch.avatarUrl !== undefined) r["avatar_url"] = patch.avatarUrl;
+    return run(db().from("profiles").update(r).eq("id", id));
+  },
+  async uploadAvatar(userId: string, file: File) {
+    const ext = (file.name.split(".").pop() ?? "png").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const path = `${userId}/avatar-${Date.now()}.${ext || "png"}`;
+    await run(db().storage.from("avatars").upload(path, file, { upsert: true }));
+    return db().storage.from("avatars").getPublicUrl(path).data.publicUrl;
+  },
+  revokeSessions: (target: string | null) =>
+    run(db().rpc("revoke_sessions", target ? { target } : {})),
+  async revocations(userId: string) {
+    const { data, error } = await db()
+      .from("session_revocations")
+      .select("revoked_by, created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(5);
+    if (error) return [];
+    return data as { revoked_by: string | null; created_at: string }[];
+  },
 
   markNotificationsRead: (userId: string) =>
     run(db().from("notifications").update({ read: true }).eq("user_id", userId).eq("read", false)),

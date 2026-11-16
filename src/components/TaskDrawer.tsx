@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AtSign,
   CalendarDays,
@@ -221,10 +222,46 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const running = useRunning();
   const now = useNow();
   const task = s.tasks.find((t) => t.id === id);
-  const [comment, setComment] = useState("");
+  // an unsent comment comes back when the task is opened again (also after reloading)
+  const savedDraft = useRef(
+    s.drafts.find((d) => d.userId === me.id && d.taskId === id)?.body ?? "",
+  );
+  const [comment, setComment] = useState(savedDraft.current);
+  const [sending, setSending] = useState(false);
+  const [, setDraftTick] = useState(0);
   const commentEditor = useRef<Editor | null>(null);
   const [newStep, setNewStep] = useState("");
   const [tab, setTab] = useState<"comentarios" | "atividade" | "horas">("comentarios");
+  const [highlight, setHighlight] = useState<string | null>(null);
+  const focus = s.openTaskFocus;
+
+  // keep the draft while typing (per person and conversation)
+  useEffect(() => {
+    if (comment === savedDraft.current) return;
+    const t = setTimeout(() => {
+      savedDraft.current = comment;
+      useStore.getState().saveDraft(id, comment);
+      setDraftTick((n) => n + 1);
+    }, 600);
+    return () => clearTimeout(t);
+  }, [comment, id]);
+
+  // opened from a notification: go to the comment, or back to the unsent text
+  useEffect(() => {
+    if (!focus) return;
+    setTab("comentarios");
+    const t = setTimeout(() => {
+      if (focus.commentId) {
+        document
+          .getElementById(`comment-${focus.commentId}`)
+          ?.scrollIntoView({ block: "center", behavior: "smooth" });
+        setHighlight(focus.commentId);
+        setTimeout(() => setHighlight(null), 2500);
+      }
+      if (focus.composer) commentEditor.current?.commands.focus("end");
+    }, 150);
+    return () => clearTimeout(t);
+  }, [focus]);
 
   const entries = useMemo(() => s.entries.filter((e) => e.taskId === id), [s.entries, id]);
   if (!task) return null;
@@ -249,11 +286,22 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const comments = s.comments.filter((c) => c.taskId === id);
   const activity = s.activity.filter((a) => a.taskId === id);
 
-  const sendComment = () => {
-    if (!comment) return;
-    s.addComment(id, comment);
-    setComment("");
-    commentEditor.current?.commands.clearContent();
+  const sendComment = async () => {
+    const text = comment;
+    if (!text.replace(/<[^>]*>/g, "").trim() || sending) return;
+    setSending(true);
+    const ok = await s.addComment(id, text);
+    setSending(false);
+    if (!ok) {
+      // the text stays in the editor (and in the draft) to try again
+      toast.error("Não foi possível enviar o comentário.", {
+        description: "O texto continua no campo. Confira a conexão e envie de novo.",
+      });
+      return;
+    }
+    savedDraft.current = "";
+    setComment((cur) => (cur === text ? "" : cur));
+    if (commentEditor.current?.getHTML() === text) commentEditor.current.commands.clearContent();
   };
   const isDone = !!s.statuses.find((x) => x.id === task.statusId)?.done;
   // reopening puts the task back in progress (or the first open status)
@@ -664,17 +712,27 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               comments.map((c) => {
                 const u = s.people.find((x) => x.id === c.userId);
                 return (
-                  <div key={c.id} className="flex gap-3">
+                  <div
+                    key={c.id}
+                    id={`comment-${c.id}`}
+                    className={cn(
+                      "-mx-2 flex gap-3 rounded-lg px-2 py-1 transition-colors duration-700",
+                      highlight === c.id && "bg-brand/15",
+                      c.pending && "opacity-60",
+                    )}
+                  >
                     <Avatar user={u} size={30} />
                     <div className="min-w-0">
                       <div className="text-[13px]">
                         <b className="font-semibold">{u?.name}</b>{" "}
                         <span className="text-ink-3 text-[12px]">
                           ·{" "}
-                          {formatDistanceToNow(parseISO(c.createdAt), {
-                            locale: ptBR,
-                            addSuffix: true,
-                          })}
+                          {c.pending
+                            ? "enviando…"
+                            : formatDistanceToNow(parseISO(c.createdAt), {
+                                locale: ptBR,
+                                addSuffix: true,
+                              })}
                         </span>
                       </div>
                       <RichTextView html={c.text} className="mt-0.5 text-ink-2" />
@@ -743,7 +801,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             mentions
             minHeight={44}
             placeholder="Comente ou digite @ para mencionar alguém…"
-            onSubmit={sendComment}
+            onSubmit={() => void sendComment()}
             editorRef={commentEditor}
           />
           <div className="flex items-center justify-between px-1 pt-1.5">
@@ -783,14 +841,19 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 </div>
               )}
             </Popover>
-            <span className="text-[11.5px] text-ink-3">Ctrl+Enter envia</span>
+            <span className="text-[11.5px] text-ink-3">
+              {comment && comment === savedDraft.current && comment.replace(/<[^>]*>/g, "").trim()
+                ? "Rascunho salvo · "
+                : ""}
+              Ctrl+Enter envia
+            </span>
             <button
-              onClick={sendComment}
-              disabled={!comment}
+              onClick={() => void sendComment()}
+              disabled={!comment.replace(/<[^>]*>/g, "").trim() || sending}
               className="btn-primary h-7 px-3 text-[12px]"
             >
               <Send className="h-3.5 w-3.5" />
-              Enviar
+              {sending ? "Enviando…" : "Enviar"}
             </button>
           </div>
         </div>

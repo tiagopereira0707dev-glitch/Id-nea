@@ -1,11 +1,13 @@
 // Configurações → Equipe: who has access, as admin, member or guest of one client.
 // Asana-style: tabs by situation, search by name or e-mail, filter by profile.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { AlertTriangle, Mail, Plus, RotateCcw, Search, UserMinus, X } from "lucide-react";
+import { AlertTriangle, LogOut, Mail, Plus, RotateCcw, Search, UserMinus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useMe, useStore } from "@/store/useStore";
+import { remote } from "@/lib/db";
+import { isCloud } from "@/integrations/supabase/client";
 import type { Invite, Role, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { norm } from "@/components/TimerBar";
@@ -24,6 +26,62 @@ const ROLE_LABEL: Record<Role, string> = {
 
 const situation = (r: Row) =>
   r.kind === "invite" ? "convite" : r.user.active === false ? "removido" : "ativo";
+
+/** Admin: sign an account out of every browser; each use is recorded (who, for whom, when). */
+function SessionsModal({ user, onClose }: { user: User | null; onClose: () => void }) {
+  const people = useStore((s) => s.people);
+  const revokeSessions = useStore((s) => s.revokeSessions);
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<{ revoked_by: string | null; created_at: string }[]>([]);
+  useEffect(() => {
+    if (user && isCloud) void remote.revocations(user.id).then(setLog);
+  }, [user]);
+  if (!user) return null;
+  const confirm = async () => {
+    setBusy(true);
+    const ok = await revokeSessions(user.id);
+    setBusy(false);
+    if (ok) {
+      toast.success(`Sessões de ${user.name} encerradas.`);
+      onClose();
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title={`Encerrar as sessões de ${user.name}`} width={500}>
+      <div className="space-y-4 text-[13.5px]">
+        <p className="text-ink-2">
+          {user.name.split(" ")[0]} sai da conta em todos os navegadores e aparelhos e precisa
+          entrar de novo para continuar. O acesso não é removido. A ação fica registrada com o seu
+          nome.
+        </p>
+        {log.length > 0 && (
+          <div className="rounded-lg border border-line bg-raised/50 p-3 text-[12.5px]">
+            <div className="label mb-1.5">Últimos encerramentos</div>
+            {log.map((l) => (
+              <div key={l.created_at} className="text-ink-2">
+                {format(parseISO(l.created_at), "dd/MM/yyyy HH:mm")} ·{" "}
+                {people.find((p) => p.id === l.revoked_by)?.name ?? "—"}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <button className="btn-ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            className="btn bg-danger text-white hover:brightness-110"
+            disabled={busy}
+            onClick={() => void confirm()}
+          >
+            <LogOut className="h-4 w-4" />
+            Encerrar sessões
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
 function RemoveModal({ user, onClose }: { user: User | null; onClose: () => void }) {
   const s = useStore();
@@ -133,6 +191,7 @@ export function Team() {
   const [query, setQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<Role | "">("");
   const [removing, setRemoving] = useState<User | null>(null);
+  const [ending, setEnding] = useState<User | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("membro");
@@ -352,6 +411,16 @@ export function Team() {
             <div className="flex md:justify-end">
               {r.kind === "user" && sit === "ativo" && !isMe && (
                 <button
+                  className="icon-btn h-8 w-8"
+                  onClick={() => setEnding(r.user)}
+                  aria-label={`Encerrar as sessões de ${r.name}`}
+                  title="Encerrar todas as sessões"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              )}
+              {r.kind === "user" && sit === "ativo" && !isMe && (
+                <button
                   className="btn-ghost h-8 text-[12.5px] hover:text-danger"
                   onClick={() => setRemoving(r.user)}
                 >
@@ -443,6 +512,11 @@ export function Team() {
         cliente escolhido — sem horas, relatórios, comentários internos ou configurações.
       </p>
       <RemoveModal key={removing?.id ?? "none"} user={removing} onClose={() => setRemoving(null)} />
+      <SessionsModal
+        key={ending?.id ?? "no-session"}
+        user={ending}
+        onClose={() => setEnding(null)}
+      />
     </div>
   );
 }

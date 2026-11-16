@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
 import {
+  Archive,
+  ArchiveRestore,
   CalendarDays,
   Columns3,
   Flame,
@@ -12,11 +14,11 @@ import {
 } from "lucide-react";
 import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import { NewTaskModal } from "@/components/NewTaskModal";
-import { NewClientModal } from "@/components/NewClientModal";
+import { NewClientModal, swatchRing } from "@/components/NewClientModal";
 import type { Task } from "@/lib/types";
 import { cn, entryHours, fmtHM } from "@/lib/utils";
 import { format, parseISO } from "date-fns";
-import { Avatar, AvatarStack, Popover, Segmented } from "@/components/common";
+import { Avatar, AvatarStack, Popover, Segmented, onColor } from "@/components/common";
 import { ListView } from "./client/ListView";
 import { BoardView } from "./client/BoardView";
 import { CalendarView } from "./client/CalendarView";
@@ -90,8 +92,11 @@ export default function ClientPage({ id }: { id: string }) {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <div
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white font-display font-bold text-[18px] shadow-pop"
-              style={{ background: client.color }}
+              className={cn(
+                "grid h-11 w-11 shrink-0 place-items-center rounded-xl font-display font-bold text-[18px] shadow-pop",
+                swatchRing(client.color),
+              )}
+              style={{ background: client.color, color: onColor(client.color) }}
             >
               {client.name[0]}
             </div>
@@ -109,7 +114,7 @@ export default function ClientPage({ id }: { id: string }) {
           </div>
           <div className="flex items-center gap-3">
             <AvatarStack users={members} size={30} />
-            {me.role === "admin" && (
+            {!guest && !client.archived && (
               <button
                 className="icon-btn"
                 onClick={() => setEditing(true)}
@@ -250,6 +255,24 @@ export default function ClientPage({ id }: { id: string }) {
         </div>
       </div>
 
+      {client.archived && (
+        <div className="flex flex-wrap items-center gap-3 border-b border-line bg-raised/60 px-4 py-2.5 text-[13px] md:px-8">
+          <Archive className="h-4 w-4 text-ink-3" />
+          <span className="flex-1 text-ink-2">
+            Cliente inativo. O histórico de tarefas, comentários, anexos e horas continua disponível
+            para consulta.
+          </span>
+          {me.role === "admin" && (
+            <button
+              className="btn-outline h-8 text-[12.5px]"
+              onClick={() => useStore.getState().updateClient(client.id, { archived: false })}
+            >
+              <ArchiveRestore className="h-3.5 w-3.5" />
+              Reativar cliente
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex-1 min-h-0">
         {view === "lista" && <ListView clientId={client.id} filters={filters} />}
         {view === "quadro" && <BoardView clientId={client.id} filters={filters} />}

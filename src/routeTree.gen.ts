@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as HorasRouteImport } from './routes/horas'
 import { Route as MinhasTarefasRouteImport } from './routes/minhas-tarefas'
+import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as ClientesIndexRouteImport } from './routes/clientes/index'
 import { Route as ClientesIdRouteImport } from './routes/clientes/$id'
@@ -36,6 +37,11 @@ const HorasRoute = HorasRouteImport.update({
 const MinhasTarefasRoute = MinhasTarefasRouteImport.update({
   id: '/minhas-tarefas',
   path: '/minhas-tarefas',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PerfilRoute = PerfilRouteImport.update({
+  id: '/perfil',
+  path: '/perfil',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RelatoriosRoute = RelatoriosRouteImport.update({
@@ -64,6 +70,7 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof ConfiguracoesRoute
   '/horas': typeof HorasRoute
   '/minhas-tarefas': typeof MinhasTarefasRoute
+  '/perfil': typeof PerfilRoute
   '/relatorios': typeof RelatoriosRoute
   '/clientes/$id': typeof ClientesIdRoute
   '/visoes/$id': typeof VisoesIdRoute
@@ -74,6 +81,7 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof ConfiguracoesRoute
   '/horas': typeof HorasRoute
   '/minhas-tarefas': typeof MinhasTarefasRoute
+  '/perfil': typeof PerfilRoute
   '/relatorios': typeof RelatoriosRoute
   '/clientes/$id': typeof ClientesIdRoute
   '/visoes/$id': typeof VisoesIdRoute
@@ -85,6 +93,7 @@ export interface FileRoutesById {
   '/configuracoes': typeof ConfiguracoesRoute
   '/horas': typeof HorasRoute
   '/minhas-tarefas': typeof MinhasTarefasRoute
+  '/perfil': typeof PerfilRoute
   '/relatorios': typeof RelatoriosRoute
   '/clientes/$id': typeof ClientesIdRoute
   '/visoes/$id': typeof VisoesIdRoute
@@ -97,6 +106,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/horas'
     | '/minhas-tarefas'
+    | '/perfil'
     | '/relatorios'
     | '/clientes/$id'
     | '/visoes/$id'
@@ -107,6 +117,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/horas'
     | '/minhas-tarefas'
+    | '/perfil'
     | '/relatorios'
     | '/clientes/$id'
     | '/visoes/$id'
@@ -117,6 +128,7 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/horas'
     | '/minhas-tarefas'
+    | '/perfil'
     | '/relatorios'
     | '/clientes/$id'
     | '/visoes/$id'
@@ -128,6 +140,7 @@ export interface RootRouteChildren {
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   HorasRoute: typeof HorasRoute
   MinhasTarefasRoute: typeof MinhasTarefasRoute
+  PerfilRoute: typeof PerfilRoute
   RelatoriosRoute: typeof RelatoriosRoute
   ClientesIdRoute: typeof ClientesIdRoute
   VisoesIdRoute: typeof VisoesIdRoute
@@ -162,6 +175,13 @@ declare module '@tanstack/react-router' {
       path: '/minhas-tarefas'
       fullPath: '/minhas-tarefas'
       preLoaderRoute: typeof MinhasTarefasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/perfil': {
+      id: '/perfil'
+      path: '/perfil'
+      fullPath: '/perfil'
+      preLoaderRoute: typeof PerfilRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/relatorios': {
@@ -200,6 +220,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfiguracoesRoute: ConfiguracoesRoute,
   HorasRoute: HorasRoute,
   MinhasTarefasRoute: MinhasTarefasRoute,
+  PerfilRoute: PerfilRoute,
   RelatoriosRoute: RelatoriosRoute,
   ClientesIdRoute: ClientesIdRoute,
   VisoesIdRoute: VisoesIdRoute,

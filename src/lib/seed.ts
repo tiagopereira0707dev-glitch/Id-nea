@@ -640,7 +640,8 @@ export const seedNotifications: Notification[] = [
   {
     id: "n-1",
     userId: "u-marcelo",
-    text: "Bruno Jordão comentou em Post solicitado",
+    kind: "mention",
+    text: "Você foi mencionado em Post solicitado",
     taskId: "t-4",
     read: false,
     createdAt: at(0, 8, 12),
@@ -648,6 +649,7 @@ export const seedNotifications: Notification[] = [
   {
     id: "n-2",
     userId: "u-marcelo",
+    kind: "update",
     text: "Edição aulas 1–3 passou do prazo máximo",
     taskId: "t-10",
     read: false,
@@ -656,6 +658,7 @@ export const seedNotifications: Notification[] = [
   {
     id: "n-3",
     userId: "u-marcelo",
+    kind: "assignment",
     text: "Você foi atribuído a Cobrar parcela 2",
     taskId: "t-11",
     read: true,

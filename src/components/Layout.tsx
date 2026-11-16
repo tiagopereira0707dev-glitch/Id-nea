@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import {
   BarChart3,
-  Bell,
   CheckSquare,
   ChevronDown,
   LogOut,
@@ -15,6 +14,7 @@ import {
   Search,
   Settings,
   Sun,
+  UserRound,
   X,
 } from "lucide-react";
 import { useIsGuest, useMe, useStore } from "@/store/useStore";
@@ -26,10 +26,9 @@ import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
 import { TaskDrawer } from "./TaskDrawer";
+import { NotificationBell, useTabCounter } from "./NotificationBell";
 import { TimerFlowDialogs } from "./TimerFlow";
 import { NewClientModal } from "./NewClientModal";
-import { formatDistanceToNow, parseISO } from "date-fns";
-import { ptBR } from "date-fns/locale";
 
 const nav = [
   { to: "/", label: "Painel", icon: LayoutDashboard, end: true },
@@ -234,67 +233,6 @@ function ThemeToggle() {
   );
 }
 
-function Notifications() {
-  const me = useMe();
-  const all = useStore((s) => s.notifications);
-  const openTask = useStore((s) => s.openTask);
-  const markRead = useStore((s) => s.markNotificationsRead);
-  const mine = all.filter((n) => n.userId === me.id);
-  const unread = mine.filter((n) => !n.read).length;
-  return (
-    <Popover
-      align="right"
-      trigger={
-        <button className="icon-btn relative" aria-label="Notificações">
-          <Bell className="h-[18px] w-[18px]" />
-          {unread > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 min-w-4 h-4 px-1 rounded-full bg-danger text-[10px] font-bold text-white grid place-items-center">
-              {unread}
-            </span>
-          )}
-        </button>
-      }
-    >
-      {(close) => (
-        <div className="w-80">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-line">
-            <span className="font-semibold text-[14px]">Notificações</span>
-            <button className="text-[12px] text-brand hover:underline" onClick={markRead}>
-              Marcar como lidas
-            </button>
-          </div>
-          <div className="max-h-80 overflow-y-auto p-1">
-            {mine.length === 0 && <p className="p-4 text-ink-3 text-[13px]">Nada por aqui.</p>}
-            {mine.map((n) => (
-              <button
-                key={n.id}
-                onClick={() => {
-                  if (n.taskId) openTask(n.taskId);
-                  close();
-                }}
-                className="flex w-full gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover"
-              >
-                <span
-                  className={cn(
-                    "mt-1.5 h-2 w-2 shrink-0 rounded-full",
-                    n.read ? "bg-transparent" : "bg-brand",
-                  )}
-                />
-                <span>
-                  <span className="block text-[13px] leading-snug">{n.text}</span>
-                  <span className="text-[11.5px] text-ink-3">
-                    {formatDistanceToNow(parseISO(n.createdAt), { locale: ptBR, addSuffix: true })}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </Popover>
-  );
-}
-
 /** Demo user switcher — lets the client test "administrador" vs "membro" before auth is wired. */
 function UserMenu() {
   const me = useMe();
@@ -328,6 +266,14 @@ function UserMenu() {
               <div className="truncate text-[13px] font-medium">{me.name}</div>
               <div className="truncate text-[12px] text-ink-3">{me.email}</div>
             </div>
+            <Link
+              to="/perfil"
+              onClick={close}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] hover:bg-hover"
+            >
+              <UserRound className="h-4 w-4 text-ink-3" />
+              Meu perfil
+            </Link>
             <button
               onClick={() => {
                 close();
@@ -341,6 +287,15 @@ function UserMenu() {
           </div>
         ) : (
           <div className="w-60 p-1">
+            <Link
+              to="/perfil"
+              onClick={close}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] hover:bg-hover"
+            >
+              <UserRound className="h-4 w-4 text-ink-3" />
+              Meu perfil
+            </Link>
+            <div className="mx-2 my-1 border-t border-line" />
             <div className="px-3 pt-2 pb-1 label">Entrar como (demo)</div>
             {users.map((u) => (
               <button
@@ -574,11 +529,19 @@ export function Layout() {
   const { pathname } = useLocation();
   const me = useMe();
   const guest = useIsGuest();
+  useTabCounter();
   useEffect(() => useStore.getState().openTask(null), [pathname]);
+  // unsent comments older than 1 h become a single reminder in the bell
+  useEffect(() => {
+    const remind = () => useStore.getState().remindDrafts();
+    remind();
+    const t = setInterval(remind, 5 * 60 * 1000);
+    return () => clearInterval(t);
+  }, []);
   if (guest) {
     const home = me.guestClientId ? `/clientes/${me.guestClientId}` : null;
     if (!home) return <GuestWithoutClient />;
-    if (pathname !== home)
+    if (pathname !== home && pathname !== "/perfil")
       return <Navigate to="/clientes/$id" params={{ id: me.guestClientId! }} replace />;
   }
   return (
@@ -624,7 +587,7 @@ export function Layout() {
           </div>
           <div className="flex-1 sm:hidden" />
           {pathname !== "/horas" && !guest && <TimerChip />}
-          <Notifications />
+          <NotificationBell />
           <UserMenu />
         </header>
         <main className="flex-1 overflow-y-auto">

@@ -5,17 +5,21 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { isSameDay, parseISO } from "date-fns";
+import { DEFAULT_PREFS } from "@/lib/types";
 import type {
   Activity,
   Attachment,
   Client,
   Comment,
+  Draft,
   Holiday,
   Invite,
   MyPlacement,
   MySection,
   SavedView,
   Notification,
+  NotificationKind,
+  NotificationPrefs,
   Section,
   Status,
   Tag,
@@ -52,11 +56,17 @@ interface State {
   comments: Comment[];
   activity: Activity[];
   notifications: Notification[];
+  /** notification preferences per person (in the cloud, only the signed-in person's) */
+  prefsByUser: Record<string, NotificationPrefs>;
+  /** unsent comments (in the cloud, only the signed-in person's) */
+  drafts: Draft[];
   mySections: MySection[];
   myPlacements: MyPlacement[];
   savedViews: SavedView[];
   templates: TaskTemplate[];
   openTaskId: string | null;
+  /** where to land when a task opens from a notification */
+  openTaskFocus: { commentId?: string | undefined; composer?: boolean | undefined } | null;
 
   // session / sync
   hydrate: (snapshot: Snapshot, userId: string) => void;
@@ -66,7 +76,10 @@ interface State {
   setTheme: (t: "dark" | "light") => void;
   setLogo: (file: File | null) => void;
   setCurrentUser: (id: string) => void;
-  openTask: (id: string | null) => void;
+  openTask: (
+    id: string | null,
+    focus?: { commentId?: string | undefined; composer?: boolean | undefined },
+  ) => void;
 
   // clients & sections
   addClient: (c: Omit<Client, "id">) => string;
@@ -95,7 +108,10 @@ interface State {
   updateTask: (id: string, patch: Partial<Task>) => void;
   deleteTask: (id: string) => void;
   moveTask: (id: string, sectionId: string, beforeId: string | null) => void;
-  addComment: (taskId: string, text: string) => void;
+  /** resolves false when the comment could not be published (the text stays in the editor) */
+  addComment: (taskId: string, text: string) => Promise<boolean>;
+  saveDraft: (taskId: string, body: string) => void;
+  remindDrafts: () => void;
   addAttachments: (taskId: string, files: File[]) => void;
   removeAttachment: (taskId: string, attachment: Attachment) => void;
   setAttachmentGuest: (taskId: string, attachmentId: string, visible: boolean) => void;
@@ -146,6 +162,12 @@ interface State {
   deleteView: (id: string) => void;
 
   markNotificationsRead: () => void;
+  markNotificationRead: (id: string) => void;
+  setPrefs: (patch: Partial<NotificationPrefs>) => void;
+  updateProfile: (patch: { name?: string; title?: string; avatarUrl?: string | null }) => void;
+  uploadAvatar: (file: File) => Promise<boolean>;
+  /** signs the account out everywhere (null = myself) */
+  revokeSessions: (userId: string | null) => Promise<boolean>;
   resetDemo: () => void;
 }
 
@@ -161,6 +183,8 @@ const splitPeople = (people: User[]) => ({ people, users: people.filter(isIntern
 const demoData = () => ({
   ...splitPeople(seed.seedPeople),
   holidays: seed.seedHolidays,
+  prefsByUser: {} as Record<string, NotificationPrefs>,
+  drafts: [] as Draft[],
   invites: [] as Invite[],
   clients: seed.seedClients,
   sections: seed.seedSections,
@@ -181,6 +205,8 @@ const emptyData = () => ({
   users: [] as User[],
   people: [] as User[],
   holidays: [] as Holiday[],
+  prefsByUser: {} as Record<string, NotificationPrefs>,
+  drafts: [] as Draft[],
   invites: [] as Invite[],
   clients: [] as Client[],
   sections: [] as Section[],
@@ -209,16 +235,40 @@ export const setRemoteErrorHandler = (fn: (error: unknown) => void) => {
  * section to exist (running them in parallel could lose the task). Resolves false on failure.
  */
 let queue: Promise<unknown> = Promise.resolve();
-const push = (op: () => PromiseLike<unknown>): Promise<boolean> => {
+const WRITE_TIMEOUT = 20_000;
+
+/** a write that never answers (lost connection, stuck token refresh) must not hold the others */
+const withTimeout = (p: PromiseLike<unknown>, ms: number) =>
+  ms
+    ? Promise.race([
+        Promise.resolve(p),
+        new Promise((_, reject) =>
+          setTimeout(
+            () =>
+              reject(
+                new Error("O servidor demorou para responder. Confira a conexão e tente de novo."),
+              ),
+            ms,
+          ),
+        ),
+      ])
+    : Promise.resolve(p);
+
+const push = (
+  op: () => PromiseLike<unknown>,
+  opts: { quiet?: boolean; timeout?: number; parallel?: boolean } = {},
+): Promise<boolean> => {
   if (!isCloud) return Promise.resolve(true);
-  const run = queue.then(op).then(
+  const exec = () => withTimeout(op(), opts.timeout ?? WRITE_TIMEOUT);
+  const run = (opts.parallel ? exec() : queue.then(exec)).then(
     () => true,
     (e: unknown) => {
-      onRemoteError(e);
+      if (!opts.quiet) onRemoteError(e);
+      else console.error(e);
       return false;
     },
   );
-  queue = run;
+  if (!opts.parallel) queue = run;
   return run;
 };
 
@@ -244,11 +294,37 @@ export const useStore = create<State>()(
           ],
         }));
       };
-      const notify = (userId: string, text: string, taskId: string | null) => {
+      const prefsOf = (userId: string) => get().prefsByUser[userId] ?? DEFAULT_PREFS;
+      const PREF_KEY: Record<NotificationKind, keyof NotificationPrefs> = {
+        mention: "mentions",
+        assignment: "assignments",
+        update: "updates",
+        draft: "drafts",
+      };
+      // demo mode only (the database does the same with its triggers): never for the author,
+      // only for active team members, respecting their preferences
+      const notify = (
+        userId: string,
+        kind: NotificationKind,
+        text: string,
+        taskId: string | null,
+        commentId?: string,
+      ) => {
         if (isCloud || userId === get().currentUserId) return;
+        const target = get().people.find((u) => u.id === userId);
+        if (!target || !isInternalUser(target) || !prefsOf(userId)[PREF_KEY[kind]]) return;
         set((s) => ({
           notifications: [
-            { id: uid(), userId, text, taskId, read: false, createdAt: now() },
+            {
+              id: uid(),
+              userId,
+              kind,
+              text,
+              taskId,
+              commentId: commentId ?? null,
+              read: false,
+              createdAt: now(),
+            },
             ...s.notifications,
           ],
         }));
@@ -309,13 +385,25 @@ export const useStore = create<State>()(
         theme: "dark",
         logo: null,
         openTaskId: null,
+        openTaskFocus: null,
         ...(isCloud ? emptyData() : demoData()),
 
-        hydrate: (snapshot, userId) =>
-          set({ ...snapshot, ...splitPeople(snapshot.users), currentUserId: userId }),
+        hydrate: ({ prefs, ...snapshot }, userId) =>
+          set({
+            ...snapshot,
+            ...splitPeople(snapshot.users),
+            prefsByUser: prefs ? { [userId]: prefs } : {},
+            currentUserId: userId,
+          }),
         replaceSlice: (key, value) =>
           set(
-            key === "users" ? splitPeople(value as User[]) : ({ [key]: value } as Partial<State>),
+            key === "users"
+              ? splitPeople(value as User[])
+              : key === "prefs"
+                ? {
+                    prefsByUser: value ? { [get().currentUserId]: value as NotificationPrefs } : {},
+                  }
+                : ({ [key]: value } as Partial<State>),
           ),
 
         setTheme: (theme) => {
@@ -336,7 +424,7 @@ export const useStore = create<State>()(
           push(async () => set({ logo: await remote.setLogo(file) }));
         },
         setCurrentUser: (currentUserId) => set({ currentUserId }),
-        openTask: (openTaskId) => set({ openTaskId }),
+        openTask: (openTaskId, focus) => set({ openTaskId, openTaskFocus: focus ?? null }),
 
         addClient: (c) => {
           const client: Client = { ...c, id: uid() };
@@ -418,7 +506,7 @@ export const useStore = create<State>()(
           set((s) => ({ tasks: [...s.tasks, task] }));
           log(task.id, "criou a tarefa");
           if (task.assigneeId)
-            notify(task.assigneeId, `Você foi atribuído a ${task.name}`, task.id);
+            notify(task.assigneeId, "assignment", `Você foi atribuído a ${task.name}`, task.id);
           lastAdd = push(() => remote.addTask(task));
           return task.id;
         },
@@ -491,10 +579,50 @@ export const useStore = create<State>()(
           }
           if (patch.assigneeId && patch.assigneeId !== before.assigneeId) {
             log(id, `atribuiu a ${get().users.find((u) => u.id === patch.assigneeId)?.name}`);
-            notify(patch.assigneeId, `Você foi atribuído a ${before.name}`, id);
+            notify(patch.assigneeId, "assignment", `Você foi atribuído a ${before.name}`, id);
           }
           if (patch.dueDate !== undefined && patch.dueDate !== before.dueDate)
             log(id, "alterou o prazo máximo");
+          // updates for the assignee (when they did not just receive the task)
+          if (
+            before.assigneeId &&
+            (patch.assigneeId === undefined || patch.assigneeId === before.assigneeId)
+          ) {
+            const fmt = (d: string | null | undefined, t: string | null | undefined) =>
+              d
+                ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}${t ? ` ${t}` : ""}`
+                : "sem data";
+            const after = { ...before, ...patch };
+            if (
+              after.dueDate !== before.dueDate ||
+              (after.dueTime ?? null) !== (before.dueTime ?? null)
+            )
+              notify(
+                before.assigneeId,
+                "update",
+                `O prazo de ${before.name} mudou de ${fmt(before.dueDate, before.dueTime)} para ${fmt(after.dueDate, after.dueTime)}`,
+                id,
+              );
+            if (
+              after.workDate !== before.workDate ||
+              (after.workTime ?? null) !== (before.workTime ?? null)
+            )
+              notify(
+                before.assigneeId,
+                "update",
+                `A data de trabalho de ${before.name} mudou de ${fmt(before.workDate, before.workTime)} para ${fmt(after.workDate, after.workTime)}`,
+                id,
+              );
+            if (after.statusId !== before.statusId) {
+              const name = (sid: string) => get().statuses.find((x) => x.id === sid)?.name ?? "—";
+              notify(
+                before.assigneeId,
+                "update",
+                `O status de ${before.name} mudou de ${name(before.statusId)} para ${name(after.statusId)}`,
+                id,
+              );
+            }
+          }
           push(() => remote.updateTask(id, patch));
           if (recurring) spawnNext({ ...before, ...input });
         },
@@ -526,23 +654,107 @@ export const useStore = create<State>()(
           set({ tasks: s.tasks.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id)! } : t)) });
           push(() => remote.reorderTasks(moved));
         },
-        addComment: (taskId, text) => {
+        addComment: async (taskId, text) => {
           const task = get().tasks.find((t) => t.id === taskId);
+          const userId = get().currentUserId;
           const comment: Comment = {
             id: uid(),
             taskId,
-            userId: get().currentUserId,
+            userId,
             text,
             createdAt: now(),
+            pending: true,
           };
           set((s) => ({ comments: [...s.comments, comment] }));
-          get().users.forEach((u) => {
-            if (text.includes(`@${u.name}`))
-              notify(u.id, `${me().name} mencionou você em ${task?.name}`, taskId);
+          // the comment is only confirmed (and the draft cleared) once the database accepts it
+          const ok = await push(() => remote.addComment({ ...comment, pending: false }), {
+            quiet: true,
           });
-          if (task?.assigneeId)
-            notify(task.assigneeId, `${me().name} comentou em ${task.name}`, taskId);
-          push(() => remote.addComment(comment));
+          if (!ok) {
+            set((s) => ({ comments: s.comments.filter((c) => c.id !== comment.id) }));
+            return false;
+          }
+          set((s) => ({
+            comments: s.comments.map((c) => (c.id === comment.id ? { ...c, pending: false } : c)),
+            drafts: s.drafts.filter((d) => !(d.userId === userId && d.taskId === taskId)),
+            notifications: s.notifications.filter(
+              (n) => !(n.userId === userId && n.taskId === taskId && n.kind === "draft"),
+            ),
+          }));
+          // only people picked from the list (mention nodes) are notified, once each
+          const ids = new Set(
+            [...text.matchAll(/data-id="([^"]+)"/g)].map((m) => m[1]!).filter(Boolean),
+          );
+          ids.forEach((id) =>
+            notify(
+              id,
+              "mention",
+              `Você foi mencionado em ${task?.name ?? "uma tarefa"}`,
+              taskId,
+              comment.id,
+            ),
+          );
+          return true;
+        },
+        saveDraft: (taskId, body) => {
+          const userId = get().currentUserId;
+          const empty = !body
+            .replace(/<[^>]*>/g, "")
+            .replace(/&nbsp;/g, " ")
+            .trim();
+          if (empty) {
+            if (!get().drafts.some((d) => d.userId === userId && d.taskId === taskId)) return;
+            set((s) => ({
+              drafts: s.drafts.filter((d) => !(d.userId === userId && d.taskId === taskId)),
+              notifications: s.notifications.filter(
+                (n) => !(n.userId === userId && n.taskId === taskId && n.kind === "draft"),
+              ),
+            }));
+            push(() => remote.deleteDraft(userId, taskId), { quiet: true, parallel: true });
+            return;
+          }
+          const draft: Draft = { userId, taskId, body, updatedAt: now() };
+          set((s) => ({
+            drafts: [
+              ...s.drafts.filter((d) => !(d.userId === userId && d.taskId === taskId)),
+              draft,
+            ],
+          }));
+          push(() => remote.upsertDraft(draft), { quiet: true, parallel: true });
+        },
+        remindDrafts: () => {
+          const s = get();
+          const userId = s.currentUserId;
+          if (!userId) return;
+          if (isCloud) {
+            push(() => remote.remindMyDrafts(), { quiet: true, parallel: true });
+            return;
+          }
+          if (!prefsOf(userId).drafts) return;
+          const hourAgo = Date.now() - 60 * 60 * 1000;
+          const fresh = s.drafts.filter(
+            (d) =>
+              d.userId === userId &&
+              Date.parse(d.updatedAt) < hourAgo &&
+              !s.notifications.some(
+                (n) => n.userId === userId && n.taskId === d.taskId && n.kind === "draft",
+              ),
+          );
+          if (!fresh.length) return;
+          set((st) => ({
+            notifications: [
+              ...fresh.map((d): Notification => ({
+                id: uid(),
+                userId,
+                kind: "draft",
+                text: `Você tem um comentário não enviado em ${st.tasks.find((t) => t.id === d.taskId)?.name ?? "uma tarefa"}`,
+                taskId: d.taskId,
+                read: false,
+                createdAt: now(),
+              })),
+              ...st.notifications,
+            ],
+          }));
         },
         addAttachments: (taskId, files) => {
           const attach = (a: Attachment) =>
@@ -718,7 +930,9 @@ export const useStore = create<State>()(
             })),
           }));
           if (transferTo)
-            open.forEach((t) => notify(transferTo, `Você foi atribuído a ${t.name}`, t.id));
+            open.forEach((t) =>
+              notify(transferTo, "assignment", `Você foi atribuído a ${t.name}`, t.id),
+            );
           return push(() => remote.removeMember(id, transferTo));
         },
         restoreUser: (id) => {
@@ -962,6 +1176,58 @@ export const useStore = create<State>()(
           push(() => remote.deleteView(id));
         },
 
+        markNotificationRead: (id) => {
+          set((s) => ({
+            notifications: s.notifications.map((n) => (n.id === id ? { ...n, read: true } : n)),
+          }));
+          push(() => remote.markNotificationRead(id), { quiet: true, parallel: true });
+        },
+        setPrefs: (patch) => {
+          const userId = get().currentUserId;
+          const next = { ...prefsOf(userId), ...patch };
+          set((s) => ({ prefsByUser: { ...s.prefsByUser, [userId]: next } }));
+          push(() => remote.savePrefs(userId, next));
+        },
+        updateProfile: (patch) => {
+          const id = get().currentUserId;
+          set((s) => splitPeople(s.people.map((u) => (u.id === id ? { ...u, ...patch } : u))));
+          push(() => remote.updateProfile(id, patch));
+        },
+        uploadAvatar: async (file) => {
+          if (!/^image\//.test(file.type)) {
+            onRemoteError(new Error("Escolha uma imagem (PNG, JPG ou WebP)."));
+            return false;
+          }
+          if (file.size > 2 * 1024 * 1024) {
+            onRemoteError(new Error("A foto pode ter no máximo 2 MB."));
+            return false;
+          }
+          const id = get().currentUserId;
+          if (!isCloud) {
+            const url = await readAsDataUrl(file);
+            get().updateProfile({ avatarUrl: url });
+            return true;
+          }
+          let url = "";
+          const ok = await push(
+            async () => {
+              url = await remote.uploadAvatar(id, file);
+            },
+            { parallel: true, timeout: 60_000 },
+          );
+          if (ok) get().updateProfile({ avatarUrl: url });
+          return ok;
+        },
+        revokeSessions: async (userId) => {
+          const target = userId ?? get().currentUserId;
+          const at = now();
+          set((s) =>
+            splitPeople(
+              s.people.map((u) => (u.id === target ? { ...u, sessionsRevokedAt: at } : u)),
+            ),
+          );
+          return push(() => remote.revokeSessions(userId), { parallel: true });
+        },
         markNotificationsRead: () => {
           const userId = get().currentUserId;
           set((s) => ({
@@ -972,32 +1238,44 @@ export const useStore = create<State>()(
           push(() => remote.markNotificationsRead(userId));
         },
         resetDemo: () => {
-          if (!isCloud) set({ ...demoData(), openTaskId: null });
+          if (!isCloud) set({ ...demoData(), openTaskId: null, openTaskFocus: null });
         },
       };
     },
     {
       // cloud data never touches localStorage — only the theme preference does
       name: isCloud ? "idonea-workspace-cloud" : "idonea-workspace",
-      version: 4,
+      version: 5,
       // v3: Cliente → tarefa → subtarefas replaced projects. Older demo data is replaced by
       // the new sample data (only the theme is kept).
       // v4: every profile lives in `people` (guests, removed people); holidays.
       migrate: (persisted, version) => {
-        const state = persisted as Partial<State>;
+        let state = persisted as Partial<State>;
         if (version < 3) return { theme: state.theme ?? "dark" } as State;
         if (version < 4) {
           const people = [
             ...(state.users ?? []),
             ...seed.seedPeople.filter((p) => p.role === "convidado"),
           ];
-          return { ...state, ...splitPeople(people), holidays: seed.seedHolidays } as State;
+          state = { ...state, ...splitPeople(people), holidays: seed.seedHolidays };
+        }
+        if (version < 5) {
+          // v5: notification kinds, preferences and drafts
+          state = {
+            ...state,
+            notifications: (state.notifications ?? []).map((n) => ({
+              ...n,
+              kind: n.kind ?? (n.text.includes("mencionou") ? "mention" : "assignment"),
+            })),
+            prefsByUser: {},
+            drafts: [],
+          };
         }
         return state as State;
       },
       partialize: (s) => {
         if (isCloud) return { theme: s.theme };
-        const { openTaskId: _open, ...rest } = s;
+        const { openTaskId: _open, openTaskFocus: _focus, ...rest } = s;
         return rest;
       },
     },

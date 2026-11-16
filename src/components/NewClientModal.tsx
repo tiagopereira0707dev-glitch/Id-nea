@@ -4,22 +4,36 @@ import { Check } from "lucide-react";
 import { useStore } from "@/store/useStore";
 import type { Client } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Avatar, Modal } from "./common";
+import { Avatar, Modal, onColor } from "./common";
 
-export const CLIENT_COLORS = [
-  "#F06A6A",
-  "#F1A33C",
-  "#E8618C",
-  "#9B6BF2",
-  "#3B7BFF",
-  "#00AEEF",
-  "#2BB5A0",
-  "#34C77B",
-  "#C9A227",
-  "#8A94A6",
+/** client colors: the original ten plus six new ones (checked on #0F131C and #F4F6FA) */
+export const CLIENT_COLORS: { hex: string; name: string }[] = [
+  { hex: "#F06A6A", name: "Coral" },
+  { hex: "#F1A33C", name: "Laranja" },
+  { hex: "#E8618C", name: "Rosa" },
+  { hex: "#9B6BF2", name: "Roxo" },
+  { hex: "#3B7BFF", name: "Azul" },
+  { hex: "#00AEEF", name: "Ciano" },
+  { hex: "#2BB5A0", name: "Turquesa" },
+  { hex: "#34C77B", name: "Verde" },
+  { hex: "#C9A227", name: "Mostarda" },
+  { hex: "#8A94A6", name: "Cinza" },
+  { hex: "#FFD721", name: "Amarelo solar" },
+  { hex: "#C3E684", name: "Verde lima" },
+  { hex: "#16834F", name: "Verde esmeralda" },
+  { hex: "#3A63BC", name: "Azul profundo" },
+  { hex: "#E52C3F", name: "Vermelho vivo" },
+  { hex: "#F76A22", name: "Laranja intenso" },
 ];
 
-/** Create a client, or edit one when `client` is given (admins). */
+const OUTLINED = new Set(["#FFD721", "#C3E684"]);
+/** very light colors get a thin outline on the light background */
+export const swatchRing = (hex: string) =>
+  OUTLINED.has(hex.toUpperCase())
+    ? "shadow-[inset_0_0_0_1px_rgba(17,22,38,0.28)] dark:shadow-none"
+    : "";
+
+/** Create a client (admins) or edit one: everyone renames / recolors, admins also set the team. */
 export function NewClientModal({
   open,
   onClose,
@@ -30,24 +44,28 @@ export function NewClientModal({
   client?: Client | undefined;
 }) {
   const users = useStore((s) => s.users);
+  const isAdmin = useStore((s) => s.people.find((u) => u.id === s.currentUserId)?.role === "admin");
   const addClient = useStore((s) => s.addClient);
   const updateClient = useStore((s) => s.updateClient);
   const navigate = useNavigate();
   const [name, setName] = useState("");
-  const [color, setColor] = useState(CLIENT_COLORS[4]!);
+  const [color, setColor] = useState(CLIENT_COLORS[4]!.hex);
   const [memberIds, setMemberIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setName(client?.name ?? "");
-    setColor(client?.color ?? CLIENT_COLORS[4]!);
+    setColor(client?.color ?? CLIENT_COLORS[4]!.hex);
     setMemberIds(client?.memberIds ?? users.map((u) => u.id));
   }, [open, client, users]);
 
   const submit = () => {
     if (!name.trim()) return;
     if (client) {
-      updateClient(client.id, { name: name.trim(), color, memberIds });
+      updateClient(
+        client.id,
+        isAdmin ? { name: name.trim(), color, memberIds } : { name: name.trim(), color },
+      );
       onClose();
       return;
     }
@@ -73,45 +91,53 @@ export function NewClientModal({
         <div className="space-y-1.5">
           <span className="label">Cor</span>
           <div className="flex flex-wrap gap-2">
-            {CLIENT_COLORS.map((c) => (
+            {CLIENT_COLORS.map(({ hex, name: label }) => (
               <button
-                key={c}
-                onClick={() => setColor(c)}
+                key={hex}
+                onClick={() => setColor(hex)}
                 className={cn(
                   "grid h-7 w-7 place-items-center rounded-lg",
-                  color === c && "ring-2 ring-brand ring-offset-2 ring-offset-surface",
+                  swatchRing(hex),
+                  color.toUpperCase() === hex &&
+                    "ring-2 ring-brand ring-offset-2 ring-offset-surface",
                 )}
-                style={{ background: c }}
-                aria-label={c}
+                style={{ background: hex }}
+                aria-label={label}
+                title={label}
+                aria-pressed={color.toUpperCase() === hex}
               >
-                {color === c && <Check className="h-3.5 w-3.5 text-white" />}
+                {color.toUpperCase() === hex && (
+                  <Check className="h-3.5 w-3.5" style={{ color: onColor(hex) }} />
+                )}
               </button>
             ))}
           </div>
         </div>
-        <div className="space-y-1.5">
-          <span className="label">Equipe do cliente</span>
-          <div className="flex flex-wrap gap-2">
-            {users.map((u) => {
-              const on = memberIds.includes(u.id);
-              return (
-                <button
-                  key={u.id}
-                  onClick={() =>
-                    setMemberIds(on ? memberIds.filter((x) => x !== u.id) : [...memberIds, u.id])
-                  }
-                  className={cn(
-                    "flex h-8 items-center gap-2 rounded-full border pl-1 pr-3 text-[12.5px]",
-                    on ? "border-brand bg-brand/10" : "border-line text-ink-3",
-                  )}
-                >
-                  <Avatar user={u} size={22} />
-                  {u.name.split(" ")[0]}
-                </button>
-              );
-            })}
+        {isAdmin && (
+          <div className="space-y-1.5">
+            <span className="label">Equipe do cliente</span>
+            <div className="flex flex-wrap gap-2">
+              {users.map((u) => {
+                const on = memberIds.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    onClick={() =>
+                      setMemberIds(on ? memberIds.filter((x) => x !== u.id) : [...memberIds, u.id])
+                    }
+                    className={cn(
+                      "flex h-8 items-center gap-2 rounded-full border pl-1 pr-3 text-[12.5px]",
+                      on ? "border-brand bg-brand/10" : "border-line text-ink-3",
+                    )}
+                  >
+                    <Avatar user={u} size={22} />
+                    {u.name.split(" ")[0]}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <button className="btn-ghost" onClick={onClose}>
             Cancelar
