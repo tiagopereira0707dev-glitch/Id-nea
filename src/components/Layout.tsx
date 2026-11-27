@@ -13,6 +13,7 @@ import {
   Plus,
   Search,
   Settings,
+  SlidersHorizontal,
   Sun,
   UserRound,
   X,
@@ -21,7 +22,10 @@ import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import { isCloud, supabase } from "@/integrations/supabase/client";
 import { emptyFilters } from "@/lib/seed";
 import { taskPath } from "@/lib/tasks";
-import { norm } from "./TimerBar";
+import { countActiveFilters } from "@/lib/views";
+import { hasQuery, norm, searchClients, searchParams, searchTasks } from "@/lib/search";
+import type { ViewFilters } from "@/lib/types";
+import { FiltersBar } from "./FiltersBar";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
@@ -331,33 +335,48 @@ type Hit =
   | { kind: "task"; id: string; name: string; path: string };
 
 /**
- * Global search. Ctrl+K (⌘K on Mac) focuses it from any screen; ↑/↓ move through the results,
- * Enter opens, Esc closes. Matches part of the name, with or without accents.
+ * Global search. Ctrl+K (⌘K on Mac) focuses it from any screen. Suggestions appear while typing
+ * (click or ↑/↓ + Enter opens one); Enter alone opens the results page with everything found.
+ * "Filtros" narrows both, with the same filters as "Nova visão".
  */
 function SearchBox() {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  // Enter opens the highlighted suggestion only after the arrows were used
+  const [picked, setPicked] = useState(false);
+  const [filters, setFilters] = useState<ViewFilters>(emptyFilters);
+  const [showFilters, setShowFilters] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const me = useMe();
   const allTasks = useStore((s) => s.tasks);
   const allClients = useStore((s) => s.clients);
+  const statuses = useStore((s) => s.statuses);
+  const users = useStore((s) => s.users);
   // a guest only ever searches their own client (the database already sends nothing else)
-  const scope = me.role === "convidado" ? me.guestClientId : null;
+  const guest = me.role === "convidado";
+  const scope = guest ? me.guestClientId : null;
   const tasks = scope ? allTasks.filter((t) => t.clientId === scope) : allTasks;
   const clients = scope ? allClients.filter((c) => c.id === scope) : allClients;
   const openTask = useStore((s) => s.openTask);
   const navigate = useNavigate();
-  const term = norm(q.trim());
-  const hits: Hit[] = term
+  const term = q.trim();
+  const nFilters = countActiveFilters(filters) + (filters.includeDone ? 1 : 0);
+  const searching = hasQuery(q, filters);
+  const ctx = { tasks, clients, statuses, users };
+  const hits: Hit[] = searching
     ? [
-        ...clients
-          .filter((c) => !c.archived && norm(c.name).includes(term))
+        ...searchClients(q, filters, clients)
+          .filter((c) => !c.archived)
           .slice(0, 3)
           .map((c): Hit => ({ kind: "client", id: c.id, name: c.name, color: c.color })),
-        ...tasks
-          .filter((t) => norm(`${taskPath(t, tasks, clients)} ${t.tema}`).includes(term))
+        ...searchTasks(q, filters, ctx)
+          // tasks named after the term come before steps that only match by their delivery
+          .map((t) => ({ t, own: norm(t.name).includes(norm(term)) }))
+          .sort((a, b) => Number(b.own) - Number(a.own))
+          .map(({ t }) => t)
           .slice(0, 7)
           .map((t): Hit => ({
             kind: "task",
@@ -386,41 +405,67 @@ function SearchBox() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  useEffect(() => setActive(0), [term]);
+  // closes on a click outside (the filter menus open in their own layer, which counts as inside)
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Element;
+      if (box.current?.contains(t) || t.closest?.("[data-popover]")) return;
+      setOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+  useEffect(() => {
+    setActive(0);
+    setPicked(false);
+  }, [term, filters]);
   useEffect(() => {
     list.current?.querySelector(`[data-hit="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
+  const reset = () => {
+    setQ("");
+    setFilters(emptyFilters());
+    setShowFilters(false);
+    setOpen(false);
+    input.current?.blur();
+  };
   const choose = (h: Hit | undefined) => {
     if (!h) return;
     if (h.kind === "client") void navigate({ to: "/clientes/$id", params: { id: h.id } });
     else openTask(h.id);
-    setQ("");
-    setOpen(false);
-    input.current?.blur();
+    reset();
+  };
+  const seeAll = () => {
+    if (!searching) return;
+    void navigate({ to: "/busca", search: searchParams(q, filters) });
+    reset();
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Escape") {
       e.preventDefault();
-      setQ("");
-      setOpen(false);
-      input.current?.blur();
+      reset();
     } else if (e.key === "ArrowDown" && hits.length) {
       e.preventDefault();
       setOpen(true);
-      setActive((i) => (i + 1) % hits.length);
+      setActive((i) => (picked ? (i + 1) % hits.length : 0));
+      setPicked(true);
     } else if (e.key === "ArrowUp" && hits.length) {
       e.preventDefault();
-      setActive((i) => (i - 1 + hits.length) % hits.length);
+      setActive((i) => (picked ? (i - 1 + hits.length) % hits.length : hits.length - 1));
+      setPicked(true);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      choose(hits[active]);
+      if (guest || picked) choose(hits[active]);
+      else seeAll();
     }
   };
   const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+  const highlighted = guest || picked;
 
   return (
-    <div className="relative w-full max-w-md">
+    <div ref={box} className="relative w-full max-w-md">
       <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" />
       <input
         ref={input}
@@ -430,71 +475,116 @@ function SearchBox() {
           setOpen(true);
         }}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={(e) => {
+          // Tab to somewhere else on the page closes it; clicks are handled above
+          const to = e.relatedTarget as Element | null;
+          if (to && !box.current?.contains(to) && !to.closest("[data-popover]")) setOpen(false);
+        }}
         onKeyDown={onKeyDown}
         placeholder="Buscar tarefas, etapas, clientes…"
         className="input bg-surface pl-9 pr-16"
         role="combobox"
-        aria-expanded={open && !!term}
+        aria-expanded={open && (searching || showFilters)}
         aria-controls="search-results"
-        aria-activedescendant={open && hits[active] ? `search-hit-${active}` : undefined}
+        aria-activedescendant={
+          open && highlighted && hits[active] ? `search-hit-${active}` : undefined
+        }
         aria-label="Buscar (Ctrl+K)"
       />
-      {!q && (
+      {!q && !nFilters && (
         <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-line bg-raised px-1.5 py-0.5 font-sans text-[11px] text-ink-3">
           {isMac ? "⌘K" : "Ctrl K"}
         </kbd>
       )}
-      {open && term && (
+      {!guest && nFilters > 0 && !open && (
+        <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md bg-brand/15 px-1.5 py-0.5 text-[11px] font-medium text-brand">
+          {nFilters} {nFilters === 1 ? "filtro" : "filtros"}
+        </span>
+      )}
+      {open && (term || showFilters || nFilters > 0) && (
         <div
           ref={list}
           id="search-results"
           role="listbox"
           onMouseDown={(e) => e.preventDefault()}
-          className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-[60vh] overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-[70vh] overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop md:min-w-[560px]"
         >
-          {hits.map((h, i) => (
-            <button
-              key={`${h.kind}-${h.id}`}
-              id={`search-hit-${i}`}
-              data-hit={i}
-              role="option"
-              aria-selected={i === active}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => choose(h)}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left",
-                i === active ? "bg-hover" : "hover:bg-hover",
+          {!guest && (
+            <div className="flex items-center gap-2 px-2 pb-1 pt-1">
+              <button
+                onClick={() => setShowFilters((v) => !v)}
+                className={cn(
+                  "btn h-7 border px-2.5 text-[12px]",
+                  showFilters || nFilters
+                    ? "border-brand bg-brand/10 text-brand"
+                    : "border-line text-ink-2 hover:bg-hover",
+                )}
+                aria-expanded={showFilters}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Filtros
+                {nFilters > 0 && <span className="tnum">({nFilters})</span>}
+              </button>
+              {searching && (
+                <button
+                  onClick={seeAll}
+                  className="ml-auto rounded-md px-2 py-1 text-[12px] font-medium text-brand hover:bg-hover"
+                >
+                  Ver todos os resultados →
+                </button>
               )}
-            >
-              {h.kind === "client" ? (
-                <>
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
-                    style={{ background: h.color }}
-                  />
-                  <span className="text-[13px]">{h.name}</span>
-                  <span className="ml-auto text-[11px] text-ink-3">Cliente</span>
-                </>
-              ) : (
-                <>
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ background: clientOf(h)?.color }}
-                  />
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate text-[13px]">{h.name}</span>
-                    <span className="truncate text-[11.5px] text-ink-3">{h.path}</span>
-                  </span>
-                </>
-              )}
-            </button>
-          ))}
-          {!hits.length && <p className="px-3 py-2 text-[13px] text-ink-3">Nenhum resultado.</p>}
-          {hits.length > 0 && (
+            </div>
+          )}
+          {!guest && showFilters && (
+            <div className="mx-1 mb-1 rounded-lg border border-line bg-surface p-2">
+              <FiltersBar filters={filters} onChange={setFilters} />
+            </div>
+          )}
+          {searching &&
+            hits.map((h, i) => (
+              <button
+                key={`${h.kind}-${h.id}`}
+                id={`search-hit-${i}`}
+                data-hit={i}
+                role="option"
+                aria-selected={highlighted && i === active}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => choose(h)}
+                className={cn(
+                  "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left hover:bg-hover",
+                  highlighted && i === active && "bg-hover",
+                )}
+              >
+                {h.kind === "client" ? (
+                  <>
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+                      style={{ background: h.color }}
+                    />
+                    <span className="text-[13px]">{h.name}</span>
+                    <span className="ml-auto text-[11px] text-ink-3">Cliente</span>
+                  </>
+                ) : (
+                  <>
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ background: clientOf(h)?.color }}
+                    />
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-[13px]">{h.name}</span>
+                      <span className="truncate text-[11.5px] text-ink-3">{h.path}</span>
+                    </span>
+                  </>
+                )}
+              </button>
+            ))}
+          {searching && !hits.length && (
+            <p className="px-3 py-2 text-[13px] text-ink-3">Nenhum resultado.</p>
+          )}
+          {searching && (
             <p className="flex gap-3 border-t border-line px-3 pb-1 pt-2 text-[11px] text-ink-3">
-              <span>↑↓ navegar</span>
-              <span>Enter abrir</span>
+              <span>↑↓ escolher</span>
+              <span>{guest ? "Enter abrir" : "Enter ver todos os resultados"}</span>
               <span>Esc fechar</span>
             </p>
           )}

@@ -66,7 +66,12 @@ interface State {
   templates: TaskTemplate[];
   openTaskId: string | null;
   /** where to land when a task opens from a notification */
-  openTaskFocus: { commentId?: string | undefined; composer?: boolean | undefined } | null;
+  openTaskFocus: {
+    commentId?: string | undefined;
+    composer?: boolean | undefined;
+    /** jump straight to the conversation */
+    comments?: boolean | undefined;
+  } | null;
 
   // session / sync
   hydrate: (snapshot: Snapshot, userId: string) => void;
@@ -78,7 +83,11 @@ interface State {
   setCurrentUser: (id: string) => void;
   openTask: (
     id: string | null,
-    focus?: { commentId?: string | undefined; composer?: boolean | undefined },
+    focus?: {
+      commentId?: string | undefined;
+      composer?: boolean | undefined;
+      comments?: boolean | undefined;
+    },
   ) => void;
 
   // clients & sections
@@ -360,6 +369,7 @@ export const useStore = create<State>()(
           description: task.description,
           tagIds: task.tagIds,
           recurrence: rule,
+          seriesId: task.seriesId ?? task.id,
           order: task.order + 0.001,
         });
         s.tasks
@@ -567,7 +577,15 @@ export const useStore = create<State>()(
           const recurring =
             completing && !!before.recurrence && !!(before.workDate || before.dueDate);
           const patch: Partial<Task> = recurring ? { ...input, recurrence: null } : input;
-          set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+          const reopening =
+            !!input.statusId && !doneIds.has(input.statusId) && doneIds.has(before.statusId);
+          // the database stamps the real moment; this keeps the screen in step meanwhile
+          const local: Partial<Task> = completing
+            ? { ...patch, completedAt: now() }
+            : reopening
+              ? { ...patch, completedAt: null }
+              : patch;
+          set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...local } : t)) }));
           if (patch.statusId && patch.statusId !== before.statusId) {
             log(
               id,

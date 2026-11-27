@@ -81,6 +81,10 @@ export interface Task {
   dueTime?: string | null;
   /** repeats from the work date; completing it creates the next occurrence */
   recurrence?: Recurrence | null;
+  /** occurrences of the same recurring task share the first one's id (survives renames) */
+  seriesId?: string | null;
+  /** set by the database when the task moves to a "done" status */
+  completedAt?: string | null;
   statusId: string;
   estimateHours: number;
   urgent: boolean;

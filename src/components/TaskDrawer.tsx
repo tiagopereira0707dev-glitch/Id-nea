@@ -21,8 +21,9 @@ import {
   RotateCcw,
   ArrowUp,
   ArrowDown,
+  MessageCircle,
 } from "lucide-react";
-import { formatDistanceToNow, parseISO } from "date-fns";
+import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useIsGuest, useMe, useRunning, useStore } from "@/store/useStore";
 import { cn, entryHours, entrySeconds, fmtClock, fmtHM, isOverdue } from "@/lib/utils";
@@ -38,6 +39,9 @@ import type { Editor } from "@tiptap/react";
 import { Attachments } from "./Attachments";
 import { TaskTagsCell } from "./TaskTable";
 import { DateField } from "./DatePicker";
+
+/** "Tarefas anteriores": rows per page */
+const PREV_PAGE = 20;
 
 function Field({
   label,
@@ -231,7 +235,11 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const [, setDraftTick] = useState(0);
   const commentEditor = useRef<Editor | null>(null);
   const [newStep, setNewStep] = useState("");
-  const [tab, setTab] = useState<"comentarios" | "atividade" | "horas">("comentarios");
+  const [tab, setTab] = useState<"comentarios" | "atividade" | "horas" | "anteriores">(
+    "comentarios",
+  );
+  const [prevLimit, setPrevLimit] = useState(PREV_PAGE);
+  const tabsRef = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const focus = s.openTaskFocus;
 
@@ -259,6 +267,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
         setTimeout(() => setHighlight(null), 2500);
       }
       if (focus.composer) commentEditor.current?.commands.focus("end");
+      if (focus.comments) tabsRef.current?.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 150);
     return () => clearTimeout(t);
   }, [focus]);
@@ -284,6 +293,21 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const late = task.workDate && task.dueDate && task.workDate > task.dueDate;
   const up = (patch: Parameters<typeof s.updateTask>[1]) => s.updateTask(id, patch);
   const comments = s.comments.filter((c) => c.taskId === id);
+  // completed occurrences of the same recurring task, newest completion first
+  const seriesRoot = task.seriesId ?? task.id;
+  const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+  const isSeries = !task.parentId && (!!task.recurrence || !!task.seriesId);
+  const previous = isSeries
+    ? s.tasks
+        .filter(
+          (t) =>
+            t.id !== task.id &&
+            (t.id === seriesRoot || t.seriesId === seriesRoot) &&
+            doneIds.has(t.statusId),
+        )
+        .map((t) => ({ t, at: t.completedAt ?? t.workDate ?? t.dueDate ?? t.createdAt }))
+        .sort((a, b) => b.at.localeCompare(a.at))
+    : [];
   const activity = s.activity.filter((a) => a.taskId === id);
 
   const sendComment = async () => {
@@ -684,13 +708,16 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
 
         {/* tabs */}
-        <div className="border-t border-line bg-bg/40">
-          <div className="flex gap-1 px-5 pt-3">
+        <div ref={tabsRef} className="scroll-mt-2 border-t border-line bg-bg/40">
+          <div className="flex flex-wrap gap-1 px-5 pt-3">
             {(
               [
                 ["comentarios", `Comentários (${comments.length})`],
                 ["atividade", "Histórico"],
                 ["horas", `Registros de horas (${entries.length})`],
+                ...(isSeries
+                  ? ([["anteriores", `Tarefas anteriores (${previous.length})`]] as const)
+                  : []),
               ] as const
             ).map(([k, l]) => (
               <button
@@ -761,6 +788,50 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                   <li className="ml-4 text-ink-3 text-[13px]">Sem histórico ainda.</li>
                 )}
               </ol>
+            )}
+            {tab === "anteriores" && (
+              <div className="rounded-xl border border-line">
+                <ul className="divide-y divide-line">
+                  {previous.slice(0, prevLimit).map(({ t, at }) => {
+                    const count = s.comments.filter((c) => c.taskId === t.id).length;
+                    return (
+                      <li key={t.id} className="flex items-center gap-2 px-3 py-2.5 text-[13px]">
+                        <button
+                          onClick={() => s.openTask(t.id)}
+                          className="min-w-0 truncate text-left font-medium hover:text-brand hover:underline"
+                        >
+                          {t.name}
+                        </button>
+                        <span className="shrink-0 text-ink-3">
+                          · Concluída em {format(parseISO(at), "dd/MM/yyyy")} ·
+                        </span>
+                        <button
+                          onClick={() => s.openTask(t.id, { comments: true })}
+                          className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-ink-2 hover:bg-hover hover:text-brand"
+                          aria-label={`Abrir a conversa de ${t.name} (${count} comentários)`}
+                          title="Abrir a conversa"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span className="tnum">({count})</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!previous.length && (
+                  <p className="p-3 text-[13px] text-ink-3">
+                    Nenhuma tarefa anterior concluída nesta sequência ainda.
+                  </p>
+                )}
+                {previous.length > prevLimit && (
+                  <button
+                    onClick={() => setPrevLimit((n) => n + PREV_PAGE)}
+                    className="w-full border-t border-line py-2 text-[12.5px] font-medium text-brand hover:bg-hover"
+                  >
+                    Carregar mais
+                  </button>
+                )}
+              </div>
             )}
             {tab === "horas" && (
               <div className="divide-y divide-line rounded-xl border border-line">

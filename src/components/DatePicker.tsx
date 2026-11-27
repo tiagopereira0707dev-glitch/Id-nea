@@ -24,7 +24,7 @@ import {
 import { useStore } from "@/store/useStore";
 import type { Recurrence, RecurrenceFreq } from "@/lib/types";
 import { cn, dateTimeLabel } from "@/lib/utils";
-import { alignStart, describeRecurrence, holidaySet, todayISO } from "@/lib/recurrence";
+import { describeRecurrence, holidaySet, nextOccurrence, todayISO } from "@/lib/recurrence";
 import { Popover } from "./common";
 
 export interface DateValue {
@@ -492,12 +492,20 @@ export function DatePickerPanel({
           value={value.recurrence ?? null}
           onChange={(rule) => {
             if (!rule) return commit({ recurrence: null });
-            // the first date follows the rule (e.g. the next 2nd business day)
-            const start = alignStart(rule, value.date ?? today, hol);
-            if (start !== value.date) setMonth(startOfMonth(parseISO(start)));
-            commit({ recurrence: rule, date: start });
+            // the task keeps the chosen date; the rule only decides the next occurrence,
+            // created when this one is completed
+            commit({ recurrence: rule, date: value.date ?? today });
           }}
         />
+      )}
+      {allowRepeat && repeatOpen && value.recurrence && value.date && (
+        <p className="border-t border-line px-3 py-2 text-[12px] text-ink-3">
+          Ao concluir, a próxima será criada para{" "}
+          <b className="font-medium text-ink-2">
+            {toBR(nextOccurrence(value.recurrence, value.date, hol))}
+          </b>
+          .
+        </p>
       )}
     </div>
   );

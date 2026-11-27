@@ -74,6 +74,8 @@ interface TaskRow {
   due_date: string | null;
   due_time: string | null;
   recurrence: Task["recurrence"];
+  series_id?: string | null;
+  completed_at?: string | null;
   status_id: string;
   estimate_hours: number | string;
   urgent: boolean;
@@ -239,6 +241,8 @@ const toTask = (r: TaskRow, files: Attachment[]): Task => ({
   dueDate: r.due_date,
   dueTime: r.due_time ? r.due_time.slice(0, 5) : null,
   recurrence: r.recurrence ?? null,
+  seriesId: r.series_id ?? null,
+  completedAt: r.completed_at ?? null,
   statusId: r.status_id,
   estimateHours: Number(r.estimate_hours),
   urgent: r.urgent,
@@ -582,6 +586,7 @@ const taskRow = (t: Partial<Task>) => {
   if (t.dueDate !== undefined) r["due_date"] = t.dueDate;
   if (t.dueTime !== undefined) r["due_time"] = t.dueTime;
   if (t.recurrence !== undefined) r["recurrence"] = t.recurrence;
+  if (t.seriesId) r["series_id"] = t.seriesId;
   if (t.statusId !== undefined) r["status_id"] = t.statusId;
   if (t.estimateHours !== undefined) r["estimate_hours"] = t.estimateHours;
   if (t.urgent !== undefined) r["urgent"] = t.urgent;

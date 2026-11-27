@@ -39,6 +39,7 @@ src/
 | `/horas` | Controle de horas — barra rápida, registros por dia, visão semanal, lançamento manual |
 | `/relatorios` | Relatórios resumido e detalhado, exportação CSV / XLSX / PDF |
 | `/visoes/$id` | Visão salva — filtros combinados (responsável, projeto/cliente, status, datas, etiquetas), agrupamento e ordenação |
+| `/busca` | Resultados da busca — termo e filtros editáveis (os mesmos da visão salva), grupos “Tarefas e etapas” e “Clientes” com a quantidade; o endereço guarda a pesquisa |
 | `/perfil` | Meu perfil — nome, foto, cargo, troca de e-mail (com confirmação); preferências de notificação; redefinir senha e encerrar todas as sessões |
 | `/configuracoes` | (admin) Logo, status, etiquetas, modelos de tarefa, equipe e convidados (abas por situação, busca, remover/restaurar acesso), feriados, migração Asana/Clockify |
 
@@ -49,7 +50,7 @@ src/
 - **Modelos**: admins mantêm modelos (posts, sites, e-mails…). Aplicar um modelo copia as etapas — editar a tarefa não muda o modelo, e editar o modelo não muda tarefas já criadas.
 
 - **Duas datas**: data de trabalho (o "Data de conclusão" do Asana) e prazo máx.; alerta quando a data de trabalho passa do prazo. O mesmo seletor nos dois campos abre com um clique em qualquer parte da célula: escolher, digitar (dd/mm/aaaa) ou limpar; horário opcional, exibido como "Hoje, 14:00" no fuso da Idônea (America/Sao_Paulo).
-- **Recorrência** (na data de trabalho): diária (opcionalmente só dias úteis), semanal (dias da semana) ou mensal (dia fixo ou Nº/último dia útil), a cada N. Ao concluir, a próxima ocorrência é criada com a nova data, o mesmo horário e as etapas; a regra passa para a nova tarefa. Dias úteis = segunda a sexta sem os feriados de Configurações → Feriados.
+- **Recorrência** (na data de trabalho): diária (opcionalmente só dias úteis), semanal (dias da semana) ou mensal (dia fixo ou Nº/último dia útil), a cada N. Escolher a regra não muda a data da tarefa atual (o seletor mostra quando será a próxima). Ao concluir, a próxima ocorrência é criada com a nova data, as orientações, o mesmo horário e as etapas; a regra passa para a nova tarefa. Cada ocorrência mantém seus comentários, anexos e horas, e a aba **Tarefas anteriores** lista as concluídas da mesma sequência (mesmo renomeadas), mais recentes primeiro, 20 por vez, com a data de conclusão e o número de comentários. Dias úteis = segunda a sexta sem os feriados de Configurações → Feriados.
 - **Urgente é etiqueta**, não status — a tarefa pode ser urgente e continuar "Em revisão".
 - **Status editáveis pelo admin** (nome, cor, ordem, se finaliza): Pendente, Faltam informações, Alteração, Em andamento, Revisão, Enviar para aprovação, Publicar, Publicado/Finalizado, Cobrar.
 - **Um cronômetro ativo por usuário**; o tempo é calculado a partir do `start` gravado, então fechar o navegador não perde horas.
@@ -67,7 +68,7 @@ src/
 - **Rascunhos**: o comentário não enviado fica salvo por pessoa e conversa (inclusive após recarregar); depois de 1 h sem editar gera um único lembrete, que some quando o comentário é publicado.
 - **Sessões**: “Encerrar todas as sessões” (no perfil ou pelo admin em Configurações → Equipe) desconecta a conta em todos os navegadores na hora; cada encerramento fica registrado (quem, para quem, quando).
 - **Cores dos clientes**: 16 opções; amarelo solar e verde lima ganham contorno fino no tema claro.
-- **Busca**: Ctrl+K (⌘K) de qualquer tela; ↑/↓, Enter e Esc. Ignora acentos e mostra o cliente de cada resultado.
+- **Busca**: Ctrl+K (⌘K) de qualquer tela. Sugestões enquanto digita (clique ou ↑/↓ + Enter abre); Enter sozinho ou “Ver todos os resultados” abre `/busca`. “Filtros” no menu usa os mesmos filtros da visão salva. Ignora acentos e mostra o cliente de cada resultado.
 - **Gravação em ordem**: as escritas no banco são enviadas em fila; se a criação rápida falhar, o aviso aparece na hora e o texto volta ao campo.
 - No modo demonstração, o seletor "Entrar como" no avatar troca de perfil (inclui uma convidada da Vitta Saúde).
 
@@ -85,7 +86,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
    - `20261023120000_clients_subtasks_templates.sql` — clientes no lugar de projetos (converte os dados existentes), subtarefas reais, modelos de tarefa e caixa fixa em "Minhas tarefas";
    - `20261027120000_view_manual_order.sql` — "Ordem manual" nas visões salvas;
    - `20261112120000_team_guests_recurrence.sql` — convidados, remoção de acesso, horário e recorrência nas tarefas, feriados, RLS revisada;
-   - `20261116120000_notifications_profile_clients.sql` — menções pela lista, tipos e preferências de notificação, rascunhos e lembretes (pg_cron a cada 5 min, quando disponível), perfil (cargo, foto, bucket `avatars`), encerrar sessões com registro, edição de clientes pela equipe.
+   - `20261116120000_notifications_profile_clients.sql` — menções pela lista, tipos e preferências de notificação, rascunhos e lembretes (pg_cron a cada 5 min, quando disponível), perfil (cargo, foto, bucket `avatars`), encerrar sessões com registro, edição de clientes pela equipe;
+   - `20261127120000_series_completion.sql` — sequência das tarefas recorrentes e data de conclusão (aba “Tarefas anteriores”).
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
    **SMTP próprio** (Authentication → Emails → SMTP Settings): o envio padrão do Supabase só entrega para membros da organização e tem limite baixo; para redefinição de senha e troca de e-mail chegarem a toda a equipe, configure um provedor (ex.: Resend, Brevo, SendGrid).
