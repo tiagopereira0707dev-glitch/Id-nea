@@ -12,7 +12,11 @@ const message = (e: unknown) => {
 
 async function reloadSlice(slice: TableName) {
   const store = useStore.getState();
-  if (slice === "settings") return store.replaceSlice("logo", await loaders.settings());
+  if (slice === "settings") {
+    const { logo, logoLight } = await loaders.settings();
+    store.replaceSlice("logo", logo);
+    return store.replaceSlice("logoLight", logoLight);
+  }
   store.replaceSlice(slice, await loaders[slice]());
 }
 

@@ -40,8 +40,10 @@ function ColorInput({ value, onChange }: { value: string; onChange: (v: string) 
 
 function Brand() {
   const logo = useStore((s) => s.logo);
+  const logoLight = useStore((s) => s.logoLight);
   const setLogo = useStore((s) => s.setLogo);
   const ref = useRef<HTMLInputElement>(null);
+  const lightRef = useRef<HTMLInputElement>(null);
   const onFile = (f?: File) => {
     if (f) setLogo(f);
   };
@@ -76,6 +78,49 @@ function Brand() {
             )}
           </div>
         </div>
+        {logo && (
+          <div className="mt-6 border-t border-line pt-5">
+            <h4 className="text-[14px] font-semibold">Versão para o tema claro (opcional)</h4>
+            <p className="mt-1 text-[13px] text-ink-3">
+              Use quando o logo acima for claro e sumir no fundo branco. Sem ela, o logo aparece
+              sobre uma faixa escura no tema claro.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-6">
+              <div className="grid h-24 w-64 place-items-center rounded-xl border border-dashed border-line bg-white">
+                <img
+                  src={logoLight ?? logo}
+                  alt="Logo no tema claro"
+                  className={cn(
+                    "h-9 max-w-[150px] object-contain",
+                    !logoLight && "rounded-lg bg-[#2A2A4A] p-1.5 box-content",
+                  )}
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  ref={lightRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) setLogo(f, true);
+                  }}
+                />
+                <button className="btn-outline" onClick={() => lightRef.current?.click()}>
+                  <ImageUp className="h-4 w-4" />
+                  Enviar logo para o tema claro
+                </button>
+                {logoLight && (
+                  <button className="btn-outline" onClick={() => setLogo(null, true)}>
+                    <RotateCcw className="h-4 w-4" />
+                    Remover
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
       <div className="card p-6">
         <h3 className="text-[15px] font-semibold">Identidade</h3>

@@ -41,6 +41,7 @@ interface State {
   currentUserId: string;
   theme: "dark" | "light";
   logo: string | null; // admin-uploaded logo; null = built-in Idônea mark
+  logoLight: string | null; // optional version for the light theme
   /** active internal team (admins + members): pickers, filters, capacity */
   users: User[];
   /** every profile, including guests and removed people (names in history, Team screen) */
@@ -79,7 +80,7 @@ interface State {
 
   // ui
   setTheme: (t: "dark" | "light") => void;
-  setLogo: (file: File | null) => void;
+  setLogo: (file: File | null, light?: boolean) => void;
   setCurrentUser: (id: string) => void;
   openTask: (
     id: string | null,
@@ -394,6 +395,7 @@ export const useStore = create<State>()(
         currentUserId: isCloud ? "" : "u-marcelo",
         theme: "dark",
         logo: null,
+        logoLight: null,
         openTaskId: null,
         openTaskFocus: null,
         ...(isCloud ? emptyData() : demoData()),
@@ -425,13 +427,14 @@ export const useStore = create<State>()(
           }
           set({ theme });
         },
-        setLogo: (file) => {
+        setLogo: (file, light = false) => {
+          const key = light ? "logoLight" : "logo";
           if (!isCloud) {
-            if (!file) return set({ logo: null });
-            void readAsDataUrl(file).then((logo) => set({ logo }));
+            if (!file) return set({ [key]: null });
+            void readAsDataUrl(file).then((url) => set({ [key]: url }));
             return;
           }
-          push(async () => set({ logo: await remote.setLogo(file) }));
+          push(async () => set({ [key]: await remote.setLogo(file, light) }));
         },
         setCurrentUser: (currentUserId) => set({ currentUserId }),
         openTask: (openTaskId, focus) => set({ openTaskId, openTaskFocus: focus ?? null }),

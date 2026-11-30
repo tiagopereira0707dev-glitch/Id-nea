@@ -88,8 +88,9 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
    - `20261112120000_team_guests_recurrence.sql` — convidados, remoção de acesso, horário e recorrência nas tarefas, feriados, RLS revisada;
    - `20261116120000_notifications_profile_clients.sql` — menções pela lista, tipos e preferências de notificação, rascunhos e lembretes (pg_cron a cada 5 min, quando disponível), perfil (cargo, foto, bucket `avatars`), encerrar sessões com registro, edição de clientes pela equipe;
    - `20261127120000_series_completion.sql` — sequência das tarefas recorrentes e data de conclusão (aba “Tarefas anteriores”).
+   - `20261130120000_security_review.sql` — funções fechadas para quem não está logado (avisos só pelo banco), sessão encerrada perde também os avisos, logo para o tema claro.
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
-4. **Authentication → Providers → Email**: senha mínima 8 caracteres. Confirmação de e-mail é opcional (convites já restringem o acesso).
+4. **Authentication → Providers → Email**: senha mínima 8 caracteres; ligar **Leaked password protection** (Authentication → Policies/Passwords, planos pagos). Confirmação de e-mail é opcional (convites já restringem o acesso).
    **SMTP próprio** (Authentication → Emails → SMTP Settings): o envio padrão do Supabase só entrega para membros da organização e tem limite baixo; para redefinição de senha e troca de e-mail chegarem a toda a equipe, configure um provedor (ex.: Resend, Brevo, SendGrid).
 5. Variáveis de ambiente (`.env.example`): no Lovable em *Build secrets*; na VPS no `.env` do build.
 6. A **primeira conta criada vira administrador**. Os demais entram por convite (Configurações → Equipe) e usam "Criar meu acesso" com o mesmo e-mail.
@@ -108,7 +109,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 | Sempre um administrador ativo | `keep_one_admin` (trigger em `profiles`) |
 | Avisos só para quem tem acesso e quer recebê-los; menções lidas do HTML (`data-type="mention"`) | `notify`, `wants`, `track_comment`, `track_task` |
 | Lembrete único de rascunho após 1 h | `remind_drafts` (pg_cron) e `remind_my_drafts` (chamado pelo app) |
-| Encerrar sessões: tokens emitidos antes deixam de valer | `revoke_sessions`, `session_ok()` em todas as funções de acesso, `session_revocations` |
+| Encerrar sessões: tokens emitidos antes deixam de valer (inclusive avisos); só a própria pessoa ou um admin, nunca sem login | `revoke_sessions`, `session_ok()` em todas as funções de acesso, `session_revocations` |
+| Nenhuma função é chamada sem login; `notify`, `notify_user`, `wants`, `remind_drafts` só rodam pelos gatilhos | `revoke execute` em `20261130120000_security_review.sql` |
 | Cada um edita o próprio nome/foto/cargo, sem mudar perfil de acesso; e-mail só muda após confirmação | política "edit own profile" + `protect_profile`; `sync_profile_email` (trigger em `auth.users`) |
 | Anexos privados (URL assinada, 10 min; convidado só baixa os liberados); logo em bucket público | buckets `attachments` e `branding` |
 | Seções de "Minhas tarefas" são de cada pessoa (uma caixa fixa); visões salvas privadas ou compartilhadas | RLS em `my_sections`, `my_task_places`, `saved_views`; índice `my_sections_one_inbox` |

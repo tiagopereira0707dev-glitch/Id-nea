@@ -43,6 +43,32 @@ import { DateField } from "./DatePicker";
 /** "Tarefas anteriores": rows per page */
 const PREV_PAGE = 20;
 
+// copy of an unsent comment kept by the browser when the page closes mid-save
+const draftKey = (userId: string, taskId: string) => `idonea-draft:${userId}:${taskId}`;
+function readLocalDraft(userId: string, taskId: string): { body: string; at: string } | null {
+  try {
+    const raw = localStorage.getItem(draftKey(userId, taskId));
+    const v = raw ? (JSON.parse(raw) as { body?: unknown; at?: unknown }) : null;
+    return v && typeof v.body === "string" && typeof v.at === "string"
+      ? { body: v.body, at: v.at }
+      : null;
+  } catch {
+    return null;
+  }
+}
+function writeLocalDraft(userId: string, taskId: string, body: string) {
+  try {
+    if (body)
+      localStorage.setItem(
+        draftKey(userId, taskId),
+        JSON.stringify({ body, at: new Date().toISOString() }),
+      );
+    else localStorage.removeItem(draftKey(userId, taskId));
+  } catch {
+    /* private mode */
+  }
+}
+
 function Field({
   label,
   icon,
@@ -227,9 +253,14 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const now = useNow();
   const task = s.tasks.find((t) => t.id === id);
   // an unsent comment comes back when the task is opened again (also after reloading)
-  const savedDraft = useRef(
-    s.drafts.find((d) => d.userId === me.id && d.taskId === id)?.body ?? "",
-  );
+  const savedDraft = useRef<string>(null!);
+  if (savedDraft.current === null) {
+    const server = s.drafts.find((d) => d.userId === me.id && d.taskId === id);
+    const local = readLocalDraft(me.id, id);
+    // the page was closed before the last text reached the server: that text wins
+    savedDraft.current =
+      local && (!server || local.at > server.updatedAt) ? local.body : (server?.body ?? "");
+  }
   const [comment, setComment] = useState(savedDraft.current);
   const [sending, setSending] = useState(false);
   const [, setDraftTick] = useState(0);
@@ -253,6 +284,39 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
     }, 600);
     return () => clearTimeout(t);
   }, [comment, id]);
+
+  // closing the task (or leaving the page) before the pause above still keeps the last text
+  const latestComment = useRef(comment);
+  latestComment.current = comment;
+  const sendingRef = useRef(false);
+  sendingRef.current = sending;
+  useEffect(() => {
+    const flush = () => {
+      if (sendingRef.current || latestComment.current === savedDraft.current) return;
+      savedDraft.current = latestComment.current;
+      useStore.getState().saveDraft(id, latestComment.current);
+    };
+    // a reload may cut the request short, so the browser keeps a copy until the next opening
+    const leave = () => {
+      if (!sendingRef.current) writeLocalDraft(me.id, id, latestComment.current);
+      flush();
+    };
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      flush();
+    };
+  }, [id, me.id]);
+
+  // once the task is open again, the server copy is current
+  useEffect(() => {
+    if (
+      savedDraft.current !==
+      (s.drafts.find((d) => d.userId === me.id && d.taskId === id)?.body ?? "")
+    )
+      useStore.getState().saveDraft(id, savedDraft.current);
+    writeLocalDraft(me.id, id, "");
+  }, [id, me.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // opened from a notification: go to the comment, or back to the unsent text
   useEffect(() => {

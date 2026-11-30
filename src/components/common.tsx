@@ -99,13 +99,21 @@ export function Splash() {
 
 export function BrandLogo({ compact = false }: { compact?: boolean }) {
   const logo = useStore((s) => s.logo);
-  if (logo)
+  const logoLight = useStore((s) => s.logoLight);
+  const size = cn("object-contain", compact ? "h-8 w-8" : "h-9 max-w-[150px]");
+  if (logo && logoLight)
     return (
-      <img
-        src={logo}
-        alt="Logo"
-        className={cn("object-contain", compact ? "h-8 w-8" : "h-9 max-w-[150px]")}
-      />
+      <>
+        <img src={logoLight} alt="Logo" className={cn(size, "dark:hidden")} />
+        <img src={logo} alt="Logo" className={cn(size, "hidden dark:block")} />
+      </>
+    );
+  if (logo)
+    // without a light-theme version, a light logo would vanish on the light background
+    return (
+      <span className="inline-flex rounded-lg bg-[#2A2A4A] p-1.5 dark:bg-transparent dark:p-0">
+        <img src={logo} alt="Logo" className={size} />
+      </span>
     );
   return (
     <div className="flex items-center gap-2.5 text-[#2A2A4A] dark:text-white">

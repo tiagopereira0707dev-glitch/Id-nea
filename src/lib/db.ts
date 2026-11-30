@@ -218,9 +218,11 @@ export interface Snapshot {
   prefs: NotificationPrefs | null;
   drafts: Draft[];
   logo: string | null;
+  /** optional version for the light theme */
+  logoLight: string | null;
 }
 
-export type TableName = keyof Omit<Snapshot, "logo"> | "settings";
+export type TableName = keyof Omit<Snapshot, "logo" | "logoLight"> | "settings";
 
 const groupBy = <T, K extends string>(rows: T[], key: (r: T) => K) => {
   const m = new Map<K, T[]>();
@@ -470,8 +472,15 @@ export const loaders = {
     );
   },
   async settings() {
-    const { data } = await db().from("app_settings").select("logo_url").eq("id", 1).maybeSingle();
-    return (data?.logo_url as string | null) ?? null;
+    const { data } = await db()
+      .from("app_settings")
+      .select("logo_url, logo_light_url")
+      .eq("id", 1)
+      .maybeSingle();
+    return {
+      logo: (data?.logo_url as string | null) ?? null,
+      logoLight: (data?.logo_light_url as string | null) ?? null,
+    };
   },
 };
 
@@ -495,7 +504,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
     holidays,
     prefs,
     drafts,
-    logo,
+    settings,
   ] = await Promise.all([
     loaders.users(),
     loaders.clients(),
@@ -536,7 +545,7 @@ export async function loadSnapshot(): Promise<Snapshot> {
     holidays,
     prefs,
     drafts,
-    logo,
+    ...settings,
   };
 }
 
@@ -689,7 +698,11 @@ export const remote = {
 
   async uploadAttachment(taskId: string, file: File, id: string, userId: string) {
     const path = `${taskId}/${id}-${file.name.replace(/[^\w.-]+/g, "_")}`;
-    await run(db().storage.from("attachments").upload(path, file));
+    // without a charset, browsers show accents in .txt/.csv previews as garbage
+    const type = file.type || "application/octet-stream";
+    const contentType =
+      /^text\/|json|xml|csv/.test(type) && !/charset=/i.test(type) ? `${type};charset=utf-8` : type;
+    await run(db().storage.from("attachments").upload(path, file, { contentType }));
     await run(
       db().from("attachments").insert({
         id,
@@ -759,14 +772,19 @@ export const remote = {
   upsertHoliday: (h: Holiday) => run(db().from("holidays").upsert(h)),
   deleteHoliday: (date: string) => run(db().from("holidays").delete().eq("date", date)),
   revokeInvite: (email: string) => run(db().from("invites").delete().eq("email", email)),
-  async setLogo(file: File | null) {
+  async setLogo(file: File | null, light = false) {
     let url: string | null = null;
     if (file) {
       const path = `logo-${Date.now()}.${file.name.split(".").pop() ?? "png"}`;
       await run(db().storage.from("branding").upload(path, file, { upsert: true }));
       url = db().storage.from("branding").getPublicUrl(path).data.publicUrl;
     }
-    await run(db().from("app_settings").update({ logo_url: url }).eq("id", 1));
+    await run(
+      db()
+        .from("app_settings")
+        .update(light ? { logo_light_url: url } : { logo_url: url })
+        .eq("id", 1),
+    );
     return url;
   },
   upsertTemplate: (t: TaskTemplate) =>

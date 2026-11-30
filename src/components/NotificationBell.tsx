@@ -43,10 +43,9 @@ export function useTabCounter() {
       if (document.title !== next) document.title = next;
     };
     apply();
-    // route changes rewrite the title; put the counter back
+    // route changes rewrite the title or swap the <title> element itself; put the counter back
     const obs = new MutationObserver(apply);
-    const el = document.querySelector("title");
-    if (el) obs.observe(el, { childList: true, characterData: true, subtree: true });
+    obs.observe(document.head, { childList: true, characterData: true, subtree: true });
     return () => obs.disconnect();
   }, [count]);
 }
