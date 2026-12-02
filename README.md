@@ -90,6 +90,8 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
    - `20261127120000_series_completion.sql` — sequência das tarefas recorrentes e data de conclusão (aba “Tarefas anteriores”).
    - `20261130120000_security_review.sql` — funções fechadas para quem não está logado (avisos só pelo banco), sessão encerrada perde também os avisos, logo para o tema claro.
    - `20261202120000_history_loading.sql` — contador de comentários na tarefa, totais do histórico antigo (`archive_summary`) e índices para a carga por período.
+   - `20261202130000_archive_summary_fast.sql` — `archive_summary` confere a permissão uma vez (antes rodava a RLS linha a linha: 18 s → 45 ms).
+   - `20261202140000_rls_initplan.sql` — políticas RLS com `(select is_internal())`, `(select auth.uid())`… avaliados uma vez por consulta, como recomenda o Supabase (mesmas regras).
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres; ligar **Leaked password protection** (Authentication → Policies/Passwords, planos pagos). Confirmação de e-mail é opcional (convites já restringem o acesso).
    **SMTP próprio** (Authentication → Emails → SMTP Settings): o envio padrão do Supabase só entrega para membros da organização e tem limite baixo; para redefinição de senha e troca de e-mail chegarem a toda a equipe, configure um provedor (ex.: Resend, Brevo, SendGrid).
@@ -131,4 +133,11 @@ No login vêm as tarefas abertas, as concluídas nos últimos 90 dias e as horas
 
 ### Migração Asana/Clockify
 
-Histórico completo importado em 02/12/2026 (127 clientes, tarefas, comentários e horas), com relatório de validação sem divergências. Anexos pendentes (18 mil arquivos, ~29 GB — exige plano pago de storage).
+Histórico completo importado em 02/12/2026 (127 clientes, tarefas, comentários e horas), com relatório de validação sem divergências. Os 18 mil anexos do Asana (~29 GB) vão para o storage do Supabase na VPS.
+
+### Supabase na VPS (self-hosted)
+
+- Docker Compose oficial em `/opt/supabase` (versão em `.supabase-version`), segredos em `/opt/supabase/.env`; ajustes próprios em `docker-compose.idonea.yml` (senha mínima 8, upload até 200 MB).
+- API e banco escutam só em `127.0.0.1`; o Nginx do site repassa `/rest/v1`, `/auth/v1`, `/storage/v1` e `/realtime/v1` — o app usa `VITE_SUPABASE_URL=https://ws.idoneacomunicacao.com.br`. O Studio não é público: acesso por túnel SSH (`ssh -L 8000:127.0.0.1:8000`).
+- E-mails (recuperação de senha): preencher `SMTP_*` em `/opt/supabase/.env` e `sudo docker compose up -d auth`.
+- Atualizar: ver README em `/opt/supabase` (`update.sh`), sempre com backup antes.
