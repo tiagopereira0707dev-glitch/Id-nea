@@ -31,6 +31,7 @@ import { TimerBar } from "@/components/TimerBar";
 import { BarChart, HBarList } from "@/components/Charts";
 import { DoneToggle, WorkDate } from "@/components/TaskBits";
 import { useWorkedByTask } from "./ClientPage";
+import { useArchivedHours } from "@/lib/sync";
 
 const DAY_CAPACITY = 8;
 const WORK_DAYS = 5;
@@ -190,6 +191,7 @@ export default function Dashboard() {
   const s = useStore();
   const now = useNow(30000);
   const worked = useWorkedByTask();
+  const archived = useArchivedHours();
   const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
   const mine = usePeriod();
   const teamPeriod = usePeriod();
@@ -446,9 +448,11 @@ export default function Dashboard() {
                 const deliveries = s.tasks.filter((t) => t.clientId === c.id && !t.parentId);
                 const done = deliveries.filter((t) => doneIds.has(t.statusId)).length;
                 const pct = deliveries.length ? Math.round((done / deliveries.length) * 100) : 0;
-                const hours = s.entries
-                  .filter((e) => e.clientId === c.id)
-                  .reduce((a, e) => a + entryHours(e, now), 0);
+                const hours =
+                  (archived.byClient.get(c.id) ?? 0) +
+                  s.entries
+                    .filter((e) => e.clientId === c.id)
+                    .reduce((a, e) => a + entryHours(e, now), 0);
                 return (
                   <Link
                     key={c.id}

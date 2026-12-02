@@ -29,13 +29,22 @@ import type {
   User,
 } from "@/lib/types";
 import * as seed from "@/lib/seed";
-import { remote, type Snapshot } from "@/lib/db";
+import {
+  emptyArchive,
+  remote,
+  type ArchiveSummary,
+  type LoadWindow,
+  type Snapshot,
+} from "@/lib/db";
 import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, uid } from "@/lib/utils";
 import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
 import { holidaySet, nationalHolidays, nextOccurrence } from "@/lib/recurrence";
 
 type NewEntry = Pick<TimeEntry, "description" | "clientId" | "taskId" | "tagIds">;
+type RowSlice = "tasks" | "entries" | "comments" | "activity" | "notifications";
+/** newest first in these lists; comments read oldest first */
+const NEWEST_FIRST: Partial<Record<RowSlice, true>> = { activity: true, notifications: true };
 
 interface State {
   currentUserId: string;
@@ -74,9 +83,27 @@ interface State {
     comments?: boolean | undefined;
   } | null;
 
+  /** cloud: what was loaded at login (null = everything is in memory, as in demo mode) */
+  window: LoadWindow | null;
+  /** cloud: totals of the hours and finished tasks that are not loaded */
+  archive: ArchiveSummary;
+  /** cloud: older finished tasks already fetched ("all", "client:<id>", "assignee:<id>", "series:<id>") */
+  loadedScopes: string[];
+  /** cloud: tasks whose comments and history were fetched */
+  detailsLoaded: string[];
+
   // session / sync
   hydrate: (snapshot: Snapshot, userId: string) => void;
   replaceSlice: <K extends keyof Snapshot>(key: K, value: Snapshot[K]) => void;
+  /** insert or replace single rows (realtime, on-demand loading) */
+  mergeRows: <K extends RowSlice>(key: K, rows: State[K]) => void;
+  removeRows: (key: RowSlice, ids: string[]) => void;
+  markLoaded: (patch: {
+    scope?: string;
+    details?: string;
+    window?: LoadWindow;
+    archive?: ArchiveSummary;
+  }) => void;
 
   // ui
   setTheme: (t: "dark" | "light") => void;
@@ -399,14 +426,75 @@ export const useStore = create<State>()(
         openTaskId: null,
         openTaskFocus: null,
         ...(isCloud ? emptyData() : demoData()),
+        window: null,
+        archive: emptyArchive(),
+        loadedScopes: [],
+        detailsLoaded: [],
 
         hydrate: ({ prefs, ...snapshot }, userId) =>
-          set({
-            ...snapshot,
-            ...splitPeople(snapshot.users),
-            prefsByUser: prefs ? { [userId]: prefs } : {},
-            currentUserId: userId,
+          set((s) => {
+            // a reload (error recovery, back to the tab) keeps what was fetched on demand
+            const same = s.currentUserId === userId && s.window;
+            const fresh = new Set(snapshot.tasks.map((t) => t.id));
+            const keptTasks = same
+              ? s.tasks.filter(
+                  (t) =>
+                    !fresh.has(t.id) &&
+                    !!t.completedAt &&
+                    t.completedAt < snapshot.window.tasksBefore,
+                )
+              : [];
+            const keptEntries = same
+              ? s.entries.filter((e) => e.start < snapshot.window.entriesFrom && !!e.end)
+              : [];
+            const details = new Set(same ? s.detailsLoaded : []);
+            return {
+              ...snapshot,
+              tasks: [...snapshot.tasks, ...keptTasks],
+              entries: [...keptEntries, ...snapshot.entries],
+              comments: same ? s.comments.filter((c) => details.has(c.taskId)) : [],
+              activity: same ? s.activity.filter((a) => !!a.taskId && details.has(a.taskId)) : [],
+              window:
+                same && s.window!.entriesFrom < snapshot.window.entriesFrom
+                  ? { ...snapshot.window, entriesFrom: s.window!.entriesFrom }
+                  : snapshot.window,
+              loadedScopes: same ? s.loadedScopes : [],
+              detailsLoaded: [...details],
+              ...splitPeople(snapshot.users),
+              prefsByUser: prefs ? { [userId]: prefs } : {},
+              currentUserId: userId,
+            };
           }),
+        mergeRows: (key, rows) =>
+          set((s) => {
+            const list = s[key] as { id: string }[];
+            const incoming = new Map((rows as { id: string }[]).map((r) => [r.id, r]));
+            const next = list.map((x) => incoming.get(x.id) ?? x);
+            const known = new Set(list.map((x) => x.id));
+            const added = [...incoming.values()].filter((r) => !known.has(r.id));
+            const merged = NEWEST_FIRST[key] ? [...added, ...next] : [...next, ...added];
+            if (NEWEST_FIRST[key] || key === "comments")
+              (merged as unknown as { createdAt: string }[]).sort((a, b) =>
+                NEWEST_FIRST[key]
+                  ? b.createdAt.localeCompare(a.createdAt)
+                  : a.createdAt.localeCompare(b.createdAt),
+              );
+            return { [key]: merged } as Partial<State>;
+          }),
+        removeRows: (key, ids) =>
+          set((s) => {
+            const gone = new Set(ids);
+            return {
+              [key]: (s[key] as { id: string }[]).filter((x) => !gone.has(x.id)),
+            } as Partial<State>;
+          }),
+        markLoaded: ({ scope, details, window, archive }) =>
+          set((s) => ({
+            ...(scope && { loadedScopes: [...new Set([...s.loadedScopes, scope])] }),
+            ...(details && { detailsLoaded: [...new Set([...s.detailsLoaded, details])] }),
+            ...(window && { window }),
+            ...(archive && { archive }),
+          })),
         replaceSlice: (key, value) =>
           set(
             key === "users"

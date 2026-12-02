@@ -18,6 +18,7 @@ import { cn, entryHours, fmtHM, isOverdue } from "@/lib/utils";
 import { norm } from "@/components/TimerBar";
 import { AvatarStack, Modal, PageHeader } from "@/components/common";
 import { NewClientModal, swatchRing } from "@/components/NewClientModal";
+import { useArchivedHours } from "@/lib/sync";
 
 type Tab = "ativos" | "inativos";
 
@@ -67,6 +68,7 @@ function ArchiveModal({ client, onClose }: { client: Client | null; onClose: () 
 
 export default function Clients() {
   const s = useStore();
+  const archived = useArchivedHours();
   const me = useMe();
   const admin = me.role === "admin";
   const [creating, setCreating] = useState(false);
@@ -139,9 +141,9 @@ export default function Clients() {
           const tasks = s.tasks.filter((t) => t.clientId === c.id);
           const open = tasks.filter((t) => !doneIds.has(t.statusId));
           const late = open.filter((t) => isOverdue(t.dueDate) || isOverdue(t.workDate)).length;
-          const hours = s.entries
-            .filter((e) => e.clientId === c.id)
-            .reduce((a, e) => a + entryHours(e), 0);
+          const hours =
+            (archived.byClient.get(c.id) ?? 0) +
+            s.entries.filter((e) => e.clientId === c.id).reduce((a, e) => a + entryHours(e), 0);
           return (
             <div
               key={c.id}

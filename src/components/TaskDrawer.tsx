@@ -27,7 +27,8 @@ import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { useIsGuest, useMe, useRunning, useStore } from "@/store/useStore";
 import { cn, entryHours, entrySeconds, fmtClock, fmtHM, isOverdue } from "@/lib/utils";
-import { rollup, taskPath } from "@/lib/tasks";
+import { commentCount, rollup, taskPath } from "@/lib/tasks";
+import { ensureDoneTasks, ensureTaskDetails, useArchivedHours, useEnsure } from "@/lib/sync";
 import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
 import type { Task } from "@/lib/types";
 import { Avatar, Popover, StatusSelect, useNow } from "@/components/common";
@@ -273,6 +274,14 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const tabsRef = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   const focus = s.openTaskFocus;
+  // comments and history load when the task opens (and the task itself, if it is an old one)
+  const loadingDetails = useEnsure(id, () => ensureTaskDetails(id));
+  const archived = useArchivedHours();
+  const seriesKey =
+    task && !task.parentId && (task.recurrence || task.seriesId)
+      ? (task.seriesId ?? task.id)
+      : null;
+  const loadingSeries = useEnsure(seriesKey, () => ensureDoneTasks({ seriesId: seriesKey! }));
 
   // keep the draft while typing (per person and conversation)
   useEffect(() => {
@@ -337,7 +346,12 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   }, [focus]);
 
   const entries = useMemo(() => s.entries.filter((e) => e.taskId === id), [s.entries, id]);
-  if (!task) return null;
+  if (!task)
+    return loadingDetails ? (
+      <div className="flex h-full items-center justify-center p-10 text-[13px] text-ink-3">
+        Carregando tarefa…
+      </div>
+    ) : null;
 
   const client = s.clients.find((c) => c.id === task.clientId);
   const parent = task.parentId ? s.tasks.find((t) => t.id === task.parentId) : undefined;
@@ -345,9 +359,10 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
     .filter((x) => x.clientId === task.clientId)
     .sort((a, b) => a.order - b.order);
   const members = s.users.filter((u) => client?.memberIds.includes(u.id));
-  const worked = entries.reduce((a, e) => a + entryHours(e, now), 0);
+  const worked =
+    (archived.byTask.get(id) ?? 0) + entries.reduce((a, e) => a + entryHours(e, now), 0);
   // a delivery shows its own figures plus every step's (each entry counted once)
-  const workedById = new Map<string, number>();
+  const workedById = new Map<string, number>(archived.byTask);
   s.entries.forEach(
     (e) =>
       e.taskId && workedById.set(e.taskId, (workedById.get(e.taskId) ?? 0) + entryHours(e, now)),
@@ -776,11 +791,19 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="flex flex-wrap gap-1 px-5 pt-3">
             {(
               [
-                ["comentarios", `Comentários (${comments.length})`],
+                [
+                  "comentarios",
+                  `Comentários (${loadingDetails ? (task.commentCount ?? 0) : comments.length})`,
+                ],
                 ["atividade", "Histórico"],
                 ["horas", `Registros de horas (${entries.length})`],
                 ...(isSeries
-                  ? ([["anteriores", `Tarefas anteriores (${previous.length})`]] as const)
+                  ? ([
+                      [
+                        "anteriores",
+                        `Tarefas anteriores (${loadingSeries ? "…" : previous.length})`,
+                      ],
+                    ] as const)
                   : []),
               ] as const
             ).map(([k, l]) => (
@@ -799,6 +822,9 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             ))}
           </div>
           <div className="px-6 py-4 space-y-4">
+            {tab === "comentarios" && loadingDetails && !comments.length && (
+              <p className="text-[13px] text-ink-3">Carregando comentários…</p>
+            )}
             {tab === "comentarios" &&
               comments.map((c) => {
                 const u = s.people.find((x) => x.id === c.userId);
@@ -857,7 +883,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               <div className="rounded-xl border border-line">
                 <ul className="divide-y divide-line">
                   {previous.slice(0, prevLimit).map(({ t, at }) => {
-                    const count = s.comments.filter((c) => c.taskId === t.id).length;
+                    const count = commentCount(t, s.comments);
                     return (
                       <li key={t.id} className="flex items-center gap-2 px-3 py-2.5 text-[13px]">
                         <button

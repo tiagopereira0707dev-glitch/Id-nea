@@ -18,7 +18,9 @@ import type { TimeEntry } from "@/lib/types";
 import { DateRangePicker, RANGE_PRESETS, type DateRange } from "@/components/DateRangePicker";
 import { EntryEditModal } from "@/components/EntryEditModal";
 import { EditHistory } from "./Timesheet";
-import { taskPath } from "@/lib/tasks";
+import { taskById, taskPath } from "@/lib/tasks";
+import { ensureEntriesFrom, useEnsure } from "@/lib/sync";
+import { useWorkedByTask } from "./ClientPage";
 
 type GroupBy = "cliente" | "colaborador" | "tarefa";
 
@@ -35,6 +37,9 @@ export default function Reports() {
   const from = startOfDay(range.from);
   const to = startOfDay(range.to);
   const toEnd = addDays(to, 1);
+  // periods before the login window: fetch those hours first
+  const loadingOld = useEnsure(from.toISOString(), () => ensureEntriesFrom(from.toISOString()));
+  const workedByTask = useWorkedByTask();
 
   const rows = useMemo(
     () =>
@@ -82,7 +87,7 @@ export default function Reports() {
         color = u?.color;
       }
       if (groupBy === "tarefa") {
-        const t = s.tasks.find((x) => x.id === e.taskId);
+        const t = taskById(s.tasks, e.taskId);
         // a step is identified with its delivery: "SEO · Site institucional"
         key = t?.id ?? `desc:${e.description}`;
         label = t ? taskPath(t, s.tasks, s.clients, false) : e.description;
@@ -101,14 +106,15 @@ export default function Reports() {
     const ids = [...new Set(rows.map((e) => e.taskId).filter(Boolean))] as string[];
     return ids
       .map((id) => {
-        const t = s.tasks.find((x) => x.id === id)!;
-        const all = s.entries
-          .filter((e) => e.taskId === id && e.end)
-          .reduce((a, e) => a + entryHours(e), 0);
-        return { t, worked: all, client: s.clients.find((c) => c.id === t?.clientId) };
+        const t = taskById(s.tasks, id)!;
+        return {
+          t,
+          worked: workedByTask.get(id) ?? 0,
+          client: s.clients.find((c) => c.id === t?.clientId),
+        };
       })
       .filter((x) => x.t);
-  }, [rows, s.tasks, s.entries, s.clients]);
+  }, [rows, s.tasks, workedByTask, s.clients]);
 
   const periodLabel = `${format(from, "dd/MM/yyyy")} – ${format(to, "dd/MM/yyyy")}`;
   const fileBase = `relatorio-${mode}-${format(from, "yyyyMMdd")}-${format(to, "yyyyMMdd")}`;
@@ -143,7 +149,7 @@ export default function Reports() {
         "Duração",
       ],
       body: rows.map((e) => {
-        const t = s.tasks.find((x) => x.id === e.taskId);
+        const t = taskById(s.tasks, e.taskId);
         return [
           format(parseISO(e.start), "dd/MM/yyyy"),
           s.people.find((u) => u.id === e.userId)?.name ?? "",
@@ -197,7 +203,7 @@ export default function Reports() {
     <div className="mx-auto max-w-[1300px] px-4 md:px-8 py-6 md:py-8">
       <PageHeader
         title="Relatórios"
-        subtitle={`Horas por cliente, tarefa, colaborador e período · ${periodLabel}`}
+        subtitle={`Horas por cliente, tarefa, colaborador e período · ${periodLabel}${loadingOld ? " · carregando horas do período…" : ""}`}
       >
         <Segmented
           value={mode}
@@ -403,7 +409,7 @@ export default function Reports() {
               <tbody>
                 {rows.map((e) => {
                   const p = s.clients.find((x) => x.id === e.clientId);
-                  const t = s.tasks.find((x) => x.id === e.taskId);
+                  const t = taskById(s.tasks, e.taskId);
                   return (
                     <tr
                       key={e.id}

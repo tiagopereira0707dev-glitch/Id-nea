@@ -22,6 +22,13 @@ import { Avatar, AvatarStack, Popover, Segmented, onColor } from "@/components/c
 import { ListView } from "./client/ListView";
 import { BoardView } from "./client/BoardView";
 import { CalendarView } from "./client/CalendarView";
+import {
+  ensureDoneTasks,
+  isScopeLoaded,
+  useArchivedDone,
+  useArchivedHours,
+  useEnsure,
+} from "@/lib/sync";
 
 type View = "lista" | "quadro" | "calendario";
 
@@ -34,11 +41,12 @@ export interface Filters {
 /** hours actually tracked per task (all users) */
 export function useWorkedByTask() {
   const entries = useStore((s) => s.entries);
+  const archived = useArchivedHours();
   return useMemo(() => {
-    const m = new Map<string, number>();
+    const m = new Map(archived.byTask);
     entries.forEach((e) => e.taskId && m.set(e.taskId, (m.get(e.taskId) ?? 0) + entryHours(e)));
     return m;
-  }, [entries]);
+  }, [entries, archived]);
 }
 
 export function applyFilters(tasks: Task[], f: Filters) {
@@ -273,6 +281,7 @@ export default function ClientPage({ id }: { id: string }) {
           )}
         </div>
       )}
+      <OlderDone clientId={client.id} />
       <div className="flex-1 min-h-0">
         {view === "lista" && <ListView clientId={client.id} filters={filters} />}
         {view === "quadro" && <BoardView clientId={client.id} filters={filters} />}
@@ -284,6 +293,29 @@ export default function ClientPage({ id }: { id: string }) {
   );
 }
 
+/** finished tasks older than the login window come only when asked for */
+function OlderDone({ clientId }: { clientId: string }) {
+  const loaded = useStore((s) => isScopeLoaded(s.loadedScopes, { clientId }));
+  const count = useArchivedDone().byClient.get(clientId) ?? 0;
+  const [asked, setAsked] = useState(false);
+  const loading = useEnsure(asked ? clientId : null, () => ensureDoneTasks({ clientId }));
+  if (loaded || !count) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-b border-line bg-raised/40 px-4 py-2 text-[13px] text-ink-2 md:px-8">
+      <span className="flex-1">
+        Mostrando as tarefas em aberto e as concluídas nos últimos 3 meses.
+      </span>
+      <button
+        className="btn-outline h-8 text-[12.5px]"
+        disabled={loading}
+        onClick={() => setAsked(true)}
+      >
+        {loading ? "Carregando…" : `Mostrar ${count} concluídas mais antigas`}
+      </button>
+    </div>
+  );
+}
+
 /**
  * Client total = hours on tasks/steps + free activities (entries without a task).
  * The list's "Horas das tarefas" only counts the first part, so both are shown here.
@@ -291,10 +323,13 @@ export default function ClientPage({ id }: { id: string }) {
 function ClientHours({ clientId }: { clientId: string }) {
   const entries = useStore((s) => s.entries);
   const users = useStore((s) => s.people);
+  const archived = useArchivedHours();
   const mine = entries.filter((e) => e.clientId === clientId);
-  const onTasks = mine.filter((e) => e.taskId).reduce((a, e) => a + entryHours(e), 0);
+  const oldFree = archived.freeByClient.get(clientId) ?? 0;
+  const oldOnTasks = (archived.byClient.get(clientId) ?? 0) - oldFree;
+  const onTasks = oldOnTasks + mine.filter((e) => e.taskId).reduce((a, e) => a + entryHours(e), 0);
   const free = mine.filter((e) => !e.taskId).sort((a, b) => b.start.localeCompare(a.start));
-  const freeHours = free.reduce((a, e) => a + entryHours(e), 0);
+  const freeHours = oldFree + free.reduce((a, e) => a + entryHours(e), 0);
   return (
     <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[12.5px] text-ink-3 tnum">
       <span>

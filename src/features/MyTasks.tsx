@@ -17,6 +17,7 @@ import { PageHeader, Popover, Segmented } from "@/components/common";
 import { TaskTable, type TaskGroup } from "@/components/TaskTable";
 import { useWorkedByTask } from "./ClientPage";
 import { CalendarView } from "./client/CalendarView";
+import { ensureDoneTasks, useEnsure } from "@/lib/sync";
 
 type Mode = "secoes" | "datas" | "calendario";
 
@@ -50,6 +51,7 @@ export default function MyTasks() {
     }
   });
   const [showDone, setShowDone] = useState(false);
+  useEnsure(showDone ? `mine:${me.id}` : null, () => ensureDoneTasks({ assigneeId: me.id }));
   const pick = (m: Mode) => {
     setMode(m);
     try {

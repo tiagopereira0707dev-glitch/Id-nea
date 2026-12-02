@@ -1,15 +1,42 @@
 import type { Client, Task } from "./types";
 
+// Lookups by id and by parent, built once per version of the task list (the store replaces
+// the array on every change), so long lists don't scan every task for every row.
+const byIdCache = new WeakMap<Task[], Map<string, Task>>();
+const kidsCache = new WeakMap<Task[], Map<string, Task[]>>();
+
+export function taskById(tasks: Task[], id: string | null | undefined): Task | undefined {
+  if (!id) return undefined;
+  let m = byIdCache.get(tasks);
+  if (!m) {
+    m = new Map(tasks.map((t) => [t.id, t]));
+    byIdCache.set(tasks, m);
+  }
+  return m.get(id);
+}
+
 /** Steps of a delivery, in their own order. */
-export const childrenOf = (tasks: Task[], parentId: string) =>
-  tasks.filter((t) => t.parentId === parentId).sort((a, b) => a.order - b.order);
+export function childrenOf(tasks: Task[], parentId: string): Task[] {
+  let m = kidsCache.get(tasks);
+  if (!m) {
+    m = new Map();
+    for (const t of tasks) if (t.parentId) m.set(t.parentId, [...(m.get(t.parentId) ?? []), t]);
+    m.forEach((list) => list.sort((a, b) => a.order - b.order));
+    kidsCache.set(tasks, m);
+  }
+  return m.get(parentId) ?? [];
+}
+
+/** comments of a task: the database keeps the count; demo mode counts what is in memory */
+export const commentCount = (task: Task, comments: { taskId: string }[]) =>
+  task.commentCount ?? comments.filter((c) => c.taskId === task.id).length;
 
 /**
  * "SEO · Site institucional · Vitta Saúde" — used wherever a task must be told apart
  * from similarly named ones (timer search, pauta, reports).
  */
 export function taskPath(task: Task, tasks: Task[], clients: Client[], withClient = true) {
-  const parent = task.parentId ? tasks.find((t) => t.id === task.parentId) : undefined;
+  const parent = task.parentId ? taskById(tasks, task.parentId) : undefined;
   const client = withClient ? clients.find((c) => c.id === task.clientId)?.name : undefined;
   return [task.name, parent?.name, client].filter(Boolean).join(" · ");
 }

@@ -5,6 +5,7 @@ import type { Section } from "@/lib/types";
 import { Modal, Popover } from "@/components/common";
 import { TaskTable, type TaskGroup } from "@/components/TaskTable";
 import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
+import { childrenOf } from "@/lib/tasks";
 
 /** Asks where the section's tasks go before deleting it. */
 function DeleteSectionModal({
@@ -89,8 +90,7 @@ export function ListView({ clientId, filters }: { clientId: string; filters: Fil
   const matched = new Set(applyFilters(tasks, filters).map((t) => t.id));
   const filtered = tasks.filter(
     (t) =>
-      !t.parentId &&
-      (matched.has(t.id) || tasks.some((c) => c.parentId === t.id && matched.has(c.id))),
+      !t.parentId && (matched.has(t.id) || childrenOf(tasks, t.id).some((c) => matched.has(c.id))),
   );
   const isFiltered = matched.size !== tasks.length;
 

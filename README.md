@@ -89,6 +89,7 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
    - `20261116120000_notifications_profile_clients.sql` — menções pela lista, tipos e preferências de notificação, rascunhos e lembretes (pg_cron a cada 5 min, quando disponível), perfil (cargo, foto, bucket `avatars`), encerrar sessões com registro, edição de clientes pela equipe;
    - `20261127120000_series_completion.sql` — sequência das tarefas recorrentes e data de conclusão (aba “Tarefas anteriores”).
    - `20261130120000_security_review.sql` — funções fechadas para quem não está logado (avisos só pelo banco), sessão encerrada perde também os avisos, logo para o tema claro.
+   - `20261202120000_history_loading.sql` — contador de comentários na tarefa, totais do histórico antigo (`archive_summary`) e índices para a carga por período.
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres; ligar **Leaked password protection** (Authentication → Policies/Passwords, planos pagos). Confirmação de e-mail é opcional (convites já restringem o acesso).
    **SMTP próprio** (Authentication → Emails → SMTP Settings): o envio padrão do Supabase só entrega para membros da organização e tem limite baixo; para redefinição de senha e troca de e-mail chegarem a toda a equipe, configure um provedor (ex.: Resend, Brevo, SendGrid).
@@ -120,10 +121,14 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
 
 - `src/integrations/supabase/client.ts` — cliente (ou `null` em modo demonstração)
 - `src/lib/db.ts` — mapeamento linhas ↔ tipos do app, carga paginada e escritas
-- `src/lib/sync.ts` — carga inicial, realtime (recarrega só a fatia alterada) e recuperação de erro
+- `src/lib/sync.ts` — carga inicial, realtime (aplica só a linha alterada) e recuperação de erro; histórico sob demanda (`ensureDoneTasks`, `ensureEntriesFrom`, `ensureTaskDetails`)
 - `src/store/useStore.ts` — atualização otimista + escrita no Supabase; se o banco recusar (ex.: regra de horas), mostra o aviso e recarrega
 - `src/components/AuthGate.tsx` + `src/features/Login.tsx` — login, primeiro acesso, recuperação de senha
 
-### Próximo
+### Carga do histórico
 
-Importação dos backups do Asana (JSON/API) e do Clockify (CSV/API) com relatório de validação.
+No login vêm as tarefas abertas, as concluídas nos últimos 90 dias e as horas dos últimos 120 dias; os totais de horas e concluídas mais antigos chegam resumidos pelo banco (`archive_summary`), então os totais por cliente e tarefa continuam completos. Comentários e histórico carregam ao abrir a tarefa. Concluídas antigas, semanas anteriores do timesheet e relatórios de outros períodos são buscados quando pedidos.
+
+### Migração Asana/Clockify
+
+Histórico completo importado em 02/12/2026 (127 clientes, tarefas, comentários e horas), com relatório de validação sem divergências. Anexos pendentes (18 mil arquivos, ~29 GB — exige plano pago de storage).

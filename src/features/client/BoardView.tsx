@@ -7,6 +7,7 @@ import { Segmented, UrgentTag } from "@/components/common";
 import { AssigneePicker, TaskMeta, WorkDate, useTaskDone } from "@/components/TaskBits";
 import { EstimateBar } from "@/components/EstimateBar";
 import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
+import { taskById } from "@/lib/tasks";
 
 function Card({ task, worked }: { task: Task; worked: number }) {
   const openTask = useStore((s) => s.openTask);
@@ -190,7 +191,7 @@ export function BoardView({ clientId, filters }: { clientId: string; filters: Fi
 }
 
 function StepOf({ task }: { task: Task }) {
-  const parent = useStore((s) => s.tasks.find((t) => t.id === task.parentId));
+  const parent = useStore((s) => taskById(s.tasks, task.parentId));
   if (!parent) return null;
   return (
     <p className="-mt-1.5 flex items-center gap-1 truncate text-[12px] text-ink-3">

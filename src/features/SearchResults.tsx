@@ -12,6 +12,7 @@ import { FiltersBar } from "@/components/FiltersBar";
 import { TaskTable } from "@/components/TaskTable";
 import { cn } from "@/lib/utils";
 import { useWorkedByTask } from "./ClientPage";
+import { ensureDoneTasks, useEnsure } from "@/lib/sync";
 
 export default function SearchResults({ q, filters }: { q: string; filters: ViewFilters }) {
   const navigate = useNavigate();
@@ -20,6 +21,8 @@ export default function SearchResults({ q, filters }: { q: string; filters: View
   const statuses = useStore((s) => s.statuses);
   const users = useStore((s) => s.users);
   const worked = useWorkedByTask();
+  // "Incluir concluídas" also searches the finished tasks older than the login window
+  const loadingDone = useEnsure(filters.includeDone ? "all" : null, () => ensureDoneTasks());
   const [text, setText] = useState(q);
 
   // a new search from the top bar replaces the term shown here
@@ -97,7 +100,7 @@ export default function SearchResults({ q, filters }: { q: string; filters: View
               groups={[
                 {
                   id: "tarefas",
-                  name: `Tarefas e etapas (${foundTasks.length})`,
+                  name: `Tarefas e etapas (${foundTasks.length}${loadingDone ? " · carregando concluídas antigas…" : ""})`,
                   tasks: foundTasks,
                 },
               ]}

@@ -33,6 +33,7 @@ import { TaskDrawer } from "./TaskDrawer";
 import { NotificationBell, useTabCounter } from "./NotificationBell";
 import { TimerFlowDialogs } from "./TimerFlow";
 import { NewClientModal } from "./NewClientModal";
+import { ensureDoneTasks, useEnsure } from "@/lib/sync";
 
 const nav = [
   { to: "/", label: "Painel", icon: LayoutDashboard, end: true },
@@ -346,6 +347,7 @@ function SearchBox() {
   // Enter opens the highlighted suggestion only after the arrows were used
   const [picked, setPicked] = useState(false);
   const [filters, setFilters] = useState<ViewFilters>(emptyFilters);
+  useEnsure(filters.includeDone ? "all" : null, () => ensureDoneTasks());
   const [showFilters, setShowFilters] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);

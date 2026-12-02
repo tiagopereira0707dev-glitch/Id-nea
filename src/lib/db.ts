@@ -61,7 +61,7 @@ interface StatusRow {
   position: number;
   is_done: boolean;
 }
-interface TaskRow {
+export interface TaskRow {
   id: string;
   client_id: string;
   section_id: string;
@@ -84,8 +84,10 @@ interface TaskRow {
   tag_ids: string[] | null;
   position: number;
   created_at: string;
+  comment_count?: number | null;
+  attachments?: AttachmentRow[];
 }
-interface AttachmentRow {
+export interface AttachmentRow {
   id: string;
   task_id: string;
   name: string;
@@ -95,7 +97,7 @@ interface AttachmentRow {
   created_at: string;
   guest_visible: boolean | null;
 }
-interface EntryRow {
+export interface EntryRow {
   id: string;
   user_id: string;
   description: string;
@@ -104,8 +106,9 @@ interface EntryRow {
   tag_ids: string[];
   started_at: string;
   ended_at: string | null;
+  time_entry_edits?: EditRow[];
 }
-interface EditRow {
+export interface EditRow {
   entry_id: string;
   edited_by: string | null;
   field: string;
@@ -113,21 +116,21 @@ interface EditRow {
   after: string | null;
   edited_at: string;
 }
-interface CommentRow {
+export interface CommentRow {
   id: string;
   task_id: string;
   user_id: string;
   body: string;
   created_at: string;
 }
-interface ActivityRow {
+export interface ActivityRow {
   id: string;
   task_id: string | null;
   user_id: string | null;
   text: string;
   created_at: string;
 }
-interface NotificationRow {
+export interface NotificationRow {
   id: string;
   user_id: string;
   kind: Notification["kind"] | null;
@@ -182,20 +185,64 @@ function db() {
   return supabase;
 }
 
-/** PostgREST caps responses at 1000 rows; page through everything. */
-async function selectAll<T>(table: string, order: string): Promise<T[]> {
-  const out: T[] = [];
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Filter = (q: any) => any;
+const same: Filter = (q) => q;
+
+/** runs `fn` over `items` with at most `limit` at a time, keeping the order */
+async function mapLimit<I, O>(items: I[], limit: number, fn: (i: I) => Promise<O>): Promise<O[]> {
+  const out: O[] = new Array<O>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]!);
+      }
+    }),
+  );
+  return out;
+}
+
+/**
+ * PostgREST caps responses at 1000 rows: the first page also brings the total and the
+ * rest comes in parallel. `orders` ends in a unique column so pages never skip or
+ * repeat rows.
+ */
+async function selectAll<T>(
+  table: string,
+  orders: string[],
+  filter: Filter = same,
+  columns = "*",
+): Promise<T[]> {
   const size = 1000;
-  for (let from = 0; ; from += size) {
-    const { data, error } = await db()
-      .from(table)
-      .select("*")
-      .order(order)
-      .range(from, from + size - 1);
-    if (error) throw error;
-    out.push(...(data as T[]));
-    if (!data || data.length < size) return out;
-  }
+  const page = (from: number, count: boolean) => {
+    let q = filter(
+      db()
+        .from(table)
+        .select(columns, count ? { count: "exact" } : {}),
+    );
+    for (const o of orders) q = q.order(o);
+    return q.range(from, from + size - 1) as PromiseLike<{
+      data: T[] | null;
+      error: unknown;
+      count?: number | null;
+    }>;
+  };
+  const first = await page(0, true);
+  if (first.error) throw first.error;
+  const out = [...(first.data ?? [])];
+  const total = first.count ?? out.length;
+  if (out.length < size || total <= size) return out;
+  const starts: number[] = [];
+  for (let f = size; f < total; f += size) starts.push(f);
+  const rest = await mapLimit(starts, 6, async (f) => {
+    const r = await page(f, false);
+    if (r.error) throw r.error;
+    return r.data ?? [];
+  });
+  rest.forEach((rows) => out.push(...rows));
+  return out;
 }
 
 export interface Snapshot {
@@ -220,9 +267,25 @@ export interface Snapshot {
   logo: string | null;
   /** optional version for the light theme */
   logoLight: string | null;
+  /** what was loaded at login (older items come on demand) */
+  window: LoadWindow;
+  /** totals of what is not loaded */
+  archive: ArchiveSummary;
 }
 
-export type TableName = keyof Omit<Snapshot, "logo" | "logoLight"> | "settings";
+/** time entries started from `entriesFrom`; finished tasks completed from `tasksBefore` */
+export interface LoadWindow {
+  entriesFrom: string;
+  tasksBefore: string;
+}
+export interface ArchiveSummary {
+  hours: { client_id: string | null; task_id: string | null; hours: number }[];
+  done: { client_id: string; assignee_id: string | null; n: number }[];
+}
+export const emptyArchive = (): ArchiveSummary => ({ hours: [], done: [] });
+
+export type TableName =
+  keyof Omit<Snapshot, "logo" | "logoLight" | "window" | "archive"> | "settings";
 
 const groupBy = <T, K extends string>(rows: T[], key: (r: T) => K) => {
   const m = new Map<K, T[]>();
@@ -230,7 +293,20 @@ const groupBy = <T, K extends string>(rows: T[], key: (r: T) => K) => {
   return m;
 };
 
-const toTask = (r: TaskRow, files: Attachment[]): Task => ({
+export const toAttachment = (f: AttachmentRow): Attachment => ({
+  id: f.id,
+  name: f.name,
+  size: f.size,
+  url: f.path,
+  uploadedBy: f.uploaded_by,
+  createdAt: f.created_at,
+  guestVisible: !!f.guest_visible,
+});
+
+export const toTask = (
+  r: TaskRow,
+  files: Attachment[] = (r.attachments ?? []).map(toAttachment),
+): Task => ({
   id: r.id,
   clientId: r.client_id,
   sectionId: r.section_id,
@@ -254,12 +330,83 @@ const toTask = (r: TaskRow, files: Attachment[]): Task => ({
   attachments: files,
   order: r.position,
   createdAt: r.created_at,
+  commentCount: r.comment_count ?? 0,
 });
+
+export const toEdit = (e: EditRow): TimeEntryEdit => ({
+  at: e.edited_at,
+  byId: e.edited_by ?? "",
+  field: e.field,
+  before: e.before ?? "",
+  after: e.after ?? "",
+});
+
+export const toEntry = (
+  r: EntryRow,
+  edits: TimeEntryEdit[] = (r.time_entry_edits ?? []).map(toEdit),
+): TimeEntry => ({
+  id: r.id,
+  userId: r.user_id,
+  description: r.description,
+  clientId: r.client_id,
+  taskId: r.task_id,
+  tagIds: r.tag_ids ?? [],
+  start: r.started_at,
+  end: r.ended_at,
+  edits: [...edits].sort((a, b) => a.at.localeCompare(b.at)),
+});
+
+export const toComment = (r: CommentRow): Comment => ({
+  id: r.id,
+  taskId: r.task_id,
+  userId: r.user_id,
+  text: r.body,
+  createdAt: r.created_at,
+});
+
+export const toActivity = (r: ActivityRow): Activity => ({
+  id: r.id,
+  taskId: r.task_id,
+  userId: r.user_id ?? "",
+  text: r.text,
+  createdAt: r.created_at,
+});
+
+export const toNotification = (r: NotificationRow): Notification => ({
+  id: r.id,
+  userId: r.user_id,
+  kind: r.kind ?? (r.text.includes("mencionou") ? "mention" : "assignment"),
+  commentId: r.comment_id,
+  text: r.text,
+  taskId: r.task_id,
+  read: r.read,
+  createdAt: r.created_at,
+});
+
+const TASK_COLUMNS = "*, attachments(*)";
+const ENTRY_COLUMNS = "*, time_entry_edits(*)";
+const byPosition = ["position", "id"];
+
+/** days of history loaded at login; older items come on demand */
+export const ENTRY_DAYS = 120;
+export const DONE_TASK_DAYS = 90;
+export const makeWindow = (now = new Date()): LoadWindow => {
+  const day = (n: number) => {
+    const d = new Date(now);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - n);
+    return d.toISOString();
+  };
+  return { entriesFrom: day(ENTRY_DAYS), tasksBefore: day(DONE_TASK_DAYS) };
+};
+
+const taskRows = async (filter: Filter) =>
+  (await selectAll<TaskRow>("tasks", byPosition, filter, TASK_COLUMNS)).map((r) => toTask(r));
 
 export const loaders = {
   /** everyone, including guests and removed people (their history stays readable) */
   async users() {
-    return (await selectAll<ProfileRow>("profiles", "created_at")).map((r): User => ({
+    return (await selectAll<ProfileRow>("profiles", ["created_at", "id"])).map((r): User => ({
       id: r.id,
       name: r.name,
       email: r.email,
@@ -275,8 +422,8 @@ export const loaders = {
   },
   async clients() {
     const [rows, members] = await Promise.all([
-      selectAll<ClientRow>("clients", "name"),
-      selectAll<MemberRow>("client_members", "client_id"),
+      selectAll<ClientRow>("clients", ["name", "id"]),
+      selectAll<MemberRow>("client_members", ["client_id", "user_id"]),
     ]);
     const byClient = groupBy(members, (m) => m.client_id);
     return rows.map((r): Client => ({
@@ -288,7 +435,7 @@ export const loaders = {
     }));
   },
   async sections() {
-    return (await selectAll<SectionRow>("sections", "position")).map((r): Section => ({
+    return (await selectAll<SectionRow>("sections", byPosition)).map((r): Section => ({
       id: r.id,
       clientId: r.client_id,
       name: r.name,
@@ -296,7 +443,7 @@ export const loaders = {
     }));
   },
   async statuses() {
-    return (await selectAll<StatusRow>("statuses", "position")).map((r): Status => ({
+    return (await selectAll<StatusRow>("statuses", byPosition)).map((r): Status => ({
       id: r.id,
       name: r.name,
       color: r.color,
@@ -305,90 +452,95 @@ export const loaders = {
     }));
   },
   async tags() {
-    return (await selectAll<Tag>("tags", "name")).map((r) => ({
+    return (await selectAll<Tag>("tags", ["name", "id"])).map((r) => ({
       id: r.id,
       name: r.name,
       color: r.color,
     }));
   },
-  async tasks() {
-    const [rows, files] = await Promise.all([
-      selectAll<TaskRow>("tasks", "position"),
-      selectAll<AttachmentRow>("attachments", "created_at"),
-    ]);
-    const byTask = groupBy(files, (f) => f.task_id);
-    return rows.map((r) =>
-      toTask(
-        r,
-        (byTask.get(r.id) ?? []).map((f) => ({
-          id: f.id,
-          name: f.name,
-          size: f.size,
-          url: f.path,
-          uploadedBy: f.uploaded_by,
-          createdAt: f.created_at,
-          guestVisible: !!f.guest_visible,
-        })),
-      ),
+  /** open tasks, every step, and tasks finished since `tasksBefore` (with attachments) */
+  async tasks(window: LoadWindow = makeWindow(), doneIds: string[] = []) {
+    return taskRows(
+      doneIds.length
+        ? (q) =>
+            q.or(
+              `status_id.not.in.(${doneIds.join(",")}),completed_at.is.null,completed_at.gte.${window.tasksBefore},parent_id.not.is.null`,
+            )
+        : same,
     );
   },
-  async entries() {
-    const [rows, edits] = await Promise.all([
-      selectAll<EntryRow>("time_entries", "started_at"),
-      selectAll<EditRow>("time_entry_edits", "edited_at"),
-    ]);
-    const byEntry = groupBy(edits, (e) => e.entry_id);
-    return rows.map((r): TimeEntry => ({
-      id: r.id,
-      userId: r.user_id,
-      description: r.description,
-      clientId: r.client_id,
-      taskId: r.task_id,
-      tagIds: r.tag_ids ?? [],
-      start: r.started_at,
-      end: r.ended_at,
-      edits: (byEntry.get(r.id) ?? []).map((e): TimeEntryEdit => ({
-        at: e.edited_at,
-        byId: e.edited_by ?? "",
-        field: e.field,
-        before: e.before ?? "",
-        after: e.after ?? "",
-      })),
-    }));
+  /** older finished tasks: of a client, of a person, of a recurring series, or all */
+  async doneTasks(
+    window: LoadWindow,
+    doneIds: string[],
+    scope: { clientId?: string; assigneeId?: string; seriesId?: string },
+  ) {
+    if (!doneIds.length) return [];
+    return taskRows((q) => {
+      let x = q.in("status_id", doneIds).lt("completed_at", window.tasksBefore);
+      if (scope.clientId) x = x.eq("client_id", scope.clientId);
+      if (scope.assigneeId) x = x.eq("assignee_id", scope.assigneeId);
+      if (scope.seriesId) x = x.or(`id.eq.${scope.seriesId},series_id.eq.${scope.seriesId}`);
+      return x;
+    });
   },
-  async comments() {
-    return (await selectAll<CommentRow>("comments", "created_at")).map((r): Comment => ({
-      id: r.id,
-      taskId: r.task_id,
-      userId: r.user_id,
-      text: r.body,
-      createdAt: r.created_at,
-    }));
+  async tasksByIds(ids: string[]) {
+    const parts: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) parts.push(ids.slice(i, i + 100));
+    return (await mapLimit(parts, 4, (part) => taskRows((q) => q.in("id", part)))).flat();
   },
-  async activity() {
-    return (await selectAll<ActivityRow>("activity", "created_at"))
+  /** entries started since `from`, plus any running timer */
+  async entries(from: string = makeWindow().entriesFrom) {
+    return (
+      await selectAll<EntryRow>(
+        "time_entries",
+        ["started_at", "id"],
+        (q) => q.or(`started_at.gte.${from},ended_at.is.null`),
+        ENTRY_COLUMNS,
+      )
+    ).map((r) => toEntry(r));
+  },
+  /** finished entries started in [from, to) */
+  async entriesBetween(from: string, to: string) {
+    return (
+      await selectAll<EntryRow>(
+        "time_entries",
+        ["started_at", "id"],
+        (q) => q.gte("started_at", from).lt("started_at", to).not("ended_at", "is", null),
+        ENTRY_COLUMNS,
+      )
+    ).map((r) => toEntry(r));
+  },
+  async archive(window: LoadWindow): Promise<ArchiveSummary> {
+    const { data, error } = await db().rpc("archive_summary", {
+      entries_before: window.entriesFrom,
+      tasks_before: window.tasksBefore,
+    });
+    if (error || !data) return emptyArchive(); // before the 2 Dec migration
+    const d = data as Partial<ArchiveSummary>;
+    return {
+      hours: (d.hours ?? []).map((h) => ({ ...h, hours: Number(h.hours) })),
+      done: d.done ?? [],
+    };
+  },
+  /** a task's conversation, loaded when the task is opened */
+  async comments(taskId: string) {
+    return (
+      await selectAll<CommentRow>("comments", ["created_at", "id"], (q) => q.eq("task_id", taskId))
+    ).map(toComment);
+  },
+  /** a task's history, loaded when the task is opened */
+  async activity(taskId: string) {
+    return (
+      await selectAll<ActivityRow>("activity", ["created_at", "id"], (q) => q.eq("task_id", taskId))
+    )
       .reverse()
-      .map((r): Activity => ({
-        id: r.id,
-        taskId: r.task_id,
-        userId: r.user_id ?? "",
-        text: r.text,
-        createdAt: r.created_at,
-      }));
+      .map(toActivity);
   },
   async notifications() {
-    return (await selectAll<NotificationRow>("notifications", "created_at"))
+    return (await selectAll<NotificationRow>("notifications", ["created_at", "id"]))
       .reverse()
-      .map((r): Notification => ({
-        id: r.id,
-        userId: r.user_id,
-        kind: r.kind ?? (r.text.includes("mencionou") ? "mention" : "assignment"),
-        commentId: r.comment_id,
-        text: r.text,
-        taskId: r.task_id,
-        read: r.read,
-        createdAt: r.created_at,
-      }));
+      .map(toNotification);
   },
   async invites() {
     const { data, error } = await db().from("invites").select("*").order("created_at");
@@ -402,7 +554,7 @@ export const loaders = {
     }));
   },
   async mySections() {
-    return (await selectAll<MySectionRow>("my_sections", "position")).map((r): MySection => ({
+    return (await selectAll<MySectionRow>("my_sections", byPosition)).map((r): MySection => ({
       id: r.id,
       userId: r.user_id,
       name: r.name,
@@ -411,7 +563,9 @@ export const loaders = {
     }));
   },
   async myPlacements() {
-    return (await selectAll<PlacementRow>("my_task_places", "position")).map((r): MyPlacement => ({
+    return (
+      await selectAll<PlacementRow>("my_task_places", ["position", "task_id", "user_id"])
+    ).map((r): MyPlacement => ({
       userId: r.user_id,
       taskId: r.task_id,
       sectionId: r.section_id,
@@ -419,7 +573,7 @@ export const loaders = {
     }));
   },
   async savedViews() {
-    return (await selectAll<ViewRow>("saved_views", "position")).map((r): SavedView => ({
+    return (await selectAll<ViewRow>("saved_views", byPosition)).map((r): SavedView => ({
       id: r.id,
       ownerId: r.owner_id,
       name: r.name,
@@ -432,7 +586,7 @@ export const loaders = {
     }));
   },
   async templates() {
-    return (await selectAll<TemplateRow>("task_templates", "position")).map((r): TaskTemplate => ({
+    return (await selectAll<TemplateRow>("task_templates", byPosition)).map((r): TaskTemplate => ({
       id: r.id,
       name: r.name,
       description: r.description,
@@ -484,17 +638,21 @@ export const loaders = {
   },
 };
 
+/**
+ * What the app needs at login: everything small, plus open/recent tasks and recent hours.
+ * Comments and history load per task; older tasks and hours on demand (see sync.ts).
+ */
 export async function loadSnapshot(): Promise<Snapshot> {
+  const window = makeWindow();
+  const statuses = await loaders.statuses();
+  const doneIds = statuses.filter((s) => s.done).map((s) => s.id);
   const [
     users,
     clients,
     sections,
-    statuses,
     tags,
     tasks,
     entries,
-    comments,
-    activity,
     notifications,
     invites,
     mySections,
@@ -505,16 +663,14 @@ export async function loadSnapshot(): Promise<Snapshot> {
     prefs,
     drafts,
     settings,
+    archive,
   ] = await Promise.all([
     loaders.users(),
     loaders.clients(),
     loaders.sections(),
-    loaders.statuses(),
     loaders.tags(),
-    loaders.tasks(),
-    loaders.entries(),
-    loaders.comments(),
-    loaders.activity(),
+    loaders.tasks(window, doneIds),
+    loaders.entries(window.entriesFrom),
     loaders.notifications(),
     loaders.invites(),
     loaders.mySections(),
@@ -525,7 +681,18 @@ export async function loadSnapshot(): Promise<Snapshot> {
     loaders.prefs(),
     loaders.drafts(),
     loaders.settings(),
+    loaders.archive(window),
   ]);
+  // a recent step or a dependency may point at an older finished task: bring those too
+  const have = new Set(tasks.map((t) => t.id));
+  const missing = [
+    ...new Set(
+      tasks
+        .flatMap((t) => [t.parentId, ...t.dependsOn])
+        .filter((x): x is string => !!x && !have.has(x)),
+    ),
+  ];
+  if (missing.length) tasks.push(...(await loaders.tasksByIds(missing)));
   return {
     users,
     clients,
@@ -534,8 +701,8 @@ export async function loadSnapshot(): Promise<Snapshot> {
     tags,
     tasks,
     entries,
-    comments,
-    activity,
+    comments: [],
+    activity: [],
     notifications,
     invites,
     mySections,
@@ -546,6 +713,8 @@ export async function loadSnapshot(): Promise<Snapshot> {
     prefs,
     drafts,
     ...settings,
+    window,
+    archive,
   };
 }
 

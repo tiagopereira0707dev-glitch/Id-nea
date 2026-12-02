@@ -94,6 +94,8 @@ export interface Task {
   attachments?: Attachment[];
   order: number;
   createdAt: string;
+  /** kept by the database; comments themselves load when the task is opened */
+  commentCount?: number;
 }
 
 export type RecurrenceFreq = "daily" | "weekly" | "monthly";

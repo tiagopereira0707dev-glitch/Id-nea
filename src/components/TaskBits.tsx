@@ -1,6 +1,7 @@
 import { Check, MessageSquare, ListChecks, Link2 } from "lucide-react";
 import { useIsGuest, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
+import { childrenOf, commentCount } from "@/lib/tasks";
 import { cn, dateTimeLabel, dayLabel, isOverdue } from "@/lib/utils";
 import { Avatar, Popover } from "@/components/common";
 
@@ -102,10 +103,10 @@ export function AssigneePicker({ task, withName = true }: { task: Task; withName
 }
 
 export function TaskMeta({ task }: { task: Task }) {
-  const comments = useStore((s) => s.comments.filter((c) => c.taskId === task.id).length);
+  const comments = useStore((s) => commentCount(task, s.comments));
   // steps of a delivery: done / total
   const steps = useStore((s) => {
-    const kids = s.tasks.filter((t) => t.parentId === task.id);
+    const kids = childrenOf(s.tasks, task.id);
     if (!kids.length) return null;
     const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
     return `${kids.filter((t) => doneIds.has(t.statusId)).length}/${kids.length}`;

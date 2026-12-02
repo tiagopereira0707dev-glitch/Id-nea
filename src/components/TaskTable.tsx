@@ -20,7 +20,7 @@ import { Popover, StatusSelect, UrgentTag } from "./common";
 import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
 import { HoursInput } from "./HoursInput";
 import { DateField } from "./DatePicker";
-import { childrenOf, rollup } from "@/lib/tasks";
+import { childrenOf, rollup, taskById } from "@/lib/tasks";
 
 // ---------------------------------------------------------------------------
 // Columns
@@ -939,9 +939,7 @@ function Row({
 
 /** For a step (subtask), the delivery it belongs to: "· Site institucional". */
 function ParentLabel({ task }: { task: Task }) {
-  const parent = useStore((s) =>
-    task.parentId ? s.tasks.find((t) => t.id === task.parentId) : undefined,
-  );
+  const parent = useStore((s) => taskById(s.tasks, task.parentId));
   if (!parent) return null;
   return (
     <span

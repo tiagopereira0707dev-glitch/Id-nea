@@ -48,6 +48,7 @@ import {
 import { taskPath } from "@/lib/tasks";
 import { requestStart } from "@/components/TimerFlow";
 import { hms, TimeField, withTime } from "@/components/TimeField";
+import { ensureEntriesFrom, useEnsure } from "@/lib/sync";
 
 /** Clockify-style columns: every field keeps its position, even when empty. */
 export const ENTRY_COLS =
@@ -506,6 +507,8 @@ function ManualEntryModal({ open, onClose }: { open: boolean; onClose: () => voi
 function WeekGrid({ entries }: { entries: TimeEntry[] }) {
   const clients = useStore((s) => s.clients);
   const [week, setWeek] = useState(() => startOfWeek(new Date(), { weekStartsOn: 1 }));
+  // weeks before the login window: fetch their hours
+  useEnsure(week.toISOString(), () => ensureEntriesFrom(week.toISOString()));
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const inWeek = entries.filter((e) => {
     const d = parseISO(e.start);
@@ -620,6 +623,9 @@ export default function Timesheet() {
   const [view, setView] = useState<"lista" | "semana">("lista");
   const [userFilter, setUserFilter] = useState<string>(me.id);
   const [manual, setManual] = useState(false);
+  // the list shows the most recent days; older ones come in pages
+  const [dayLimit, setDayLimit] = useState(14);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const entries = s.entries
     .filter((e) =>
@@ -695,7 +701,7 @@ export default function Timesheet() {
       ) : (
         <div className="-mx-1 overflow-x-auto px-1 pb-2">
           <div className={cn("space-y-4", TABLE_MIN)}>
-            {[...byDay.entries()].map(([k, list]) => (
+            {[...byDay.entries()].slice(0, dayLimit).map(([k, list]) => (
               <div key={k} className="card overflow-hidden">
                 <div className="flex items-center justify-between bg-raised/60 px-4 py-2.5">
                   <span className="text-[13px] font-semibold first-letter:uppercase">
@@ -714,6 +720,27 @@ export default function Timesheet() {
                 ))}
               </div>
             ))}
+            {(byDay.size > dayLimit || !!s.window) && entries.length > 0 && (
+              <div className="text-center">
+                <button
+                  className="btn-outline"
+                  disabled={loadingMore}
+                  onClick={async () => {
+                    if (byDay.size <= dayLimit + 14 && s.window) {
+                      // reached what is in memory: bring the previous 60 days
+                      setLoadingMore(true);
+                      const from = new Date(s.window.entriesFrom);
+                      from.setDate(from.getDate() - 60);
+                      await ensureEntriesFrom(from.toISOString());
+                      setLoadingMore(false);
+                    }
+                    setDayLimit((n) => n + 14);
+                  }}
+                >
+                  {loadingMore ? "Carregando…" : "Carregar dias anteriores"}
+                </button>
+              </div>
+            )}
             {!entries.length && (
               <div className="card p-10 text-center text-ink-3">
                 Nenhum registro ainda. Inicie o cronômetro acima.

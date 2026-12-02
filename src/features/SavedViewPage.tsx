@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { TaskTable } from "@/components/TaskTable";
 import { FiltersBar } from "@/components/FiltersBar";
 import { useWorkedByTask } from "./ClientPage";
+import { ensureDoneTasks, useEnsure } from "@/lib/sync";
 
 type Draft = Pick<SavedView, "name" | "shared" | "filters" | "groupBy" | "sortBy">;
 
@@ -18,6 +19,7 @@ export default function SavedViewPage({ id }: { id: string }) {
   const worked = useWorkedByTask();
   const view = s.savedViews.find((v) => v.id === id);
   const [draft, setDraft] = useState<Draft | null>(null);
+  useEnsure(draft?.filters.includeDone ? "all" : null, () => ensureDoneTasks());
 
   useEffect(() => {
     if (view)
