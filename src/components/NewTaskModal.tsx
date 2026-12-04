@@ -33,7 +33,7 @@ export function NewTaskModal({
     .sort((a, b) => a.order - b.order);
   const template = s.templates.find((t) => t.id === templateId);
   const client = s.clients.find((c) => c.id === clientId);
-  const members = s.users.filter((u) => client?.memberIds.includes(u.id));
+  const members = s.users;
 
   useEffect(() => {
     if (!open) return;

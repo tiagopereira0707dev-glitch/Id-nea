@@ -480,7 +480,9 @@ export default function Dashboard() {
                     </div>
                     <div className="mt-3.5 flex items-center justify-between">
                       <AvatarStack
-                        users={s.users.filter((u) => c.memberIds.includes(u.id))}
+                        users={s.users.filter((u) =>
+                          deliveries.some((t) => t.assigneeId === u.id && !doneIds.has(t.statusId)),
+                        )}
                         size={24}
                         max={3}
                       />

@@ -63,6 +63,8 @@ export interface Attachment {
   createdAt: string;
   /** shown to the client's guests */
   guestVisible?: boolean;
+  /** sent together with this comment */
+  commentId?: string | null;
 }
 
 export interface Task {
@@ -160,6 +162,11 @@ export interface Comment {
   userId: string;
   text: string;
   createdAt: string;
+  /** set when the author changed the text */
+  editedAt?: string | null;
+  /** pinned to the top of the conversation */
+  pinnedAt?: string | null;
+  pinnedBy?: string | null;
   /** local only: still being saved */
   pending?: boolean;
 }

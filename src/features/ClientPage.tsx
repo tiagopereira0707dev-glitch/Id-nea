@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useNavigate } from "@tanstack/react-router";
+import { toast } from "sonner";
 import {
   Archive,
   ArchiveRestore,
@@ -7,9 +8,11 @@ import {
   Columns3,
   Flame,
   List,
+  MoreHorizontal,
   Pencil,
   Plus,
   SlidersHorizontal,
+  Trash2,
   X,
 } from "lucide-react";
 import { useIsGuest, useMe, useStore } from "@/store/useStore";
@@ -20,6 +23,7 @@ import { cn, entryHours, fmtHM } from "@/lib/utils";
 import { format, parseISO } from "date-fns";
 import { Avatar, AvatarStack, Popover, Segmented, onColor } from "@/components/common";
 import { ListView } from "./client/ListView";
+import { ArchiveModal, DeleteClientModal } from "./Clients";
 import { BoardView } from "./client/BoardView";
 import { CalendarView } from "./client/CalendarView";
 import {
@@ -36,7 +40,28 @@ export interface Filters {
   assignee: string | null;
   statuses: string[];
   urgentOnly: boolean;
+  /** open tasks by default; finished ones can be filtered by when they were completed */
+  scope: "abertas" | "concluidas" | "todas";
+  doneFrom: string | null;
+  doneTo: string | null;
 }
+
+export const NO_FILTERS: Filters = {
+  assignee: null,
+  statuses: [],
+  urgentOnly: false,
+  scope: "abertas",
+  doneFrom: null,
+  doneTo: null,
+};
+
+/** filters the person chose (the default "Em aberto" does not count) */
+export const userFilterCount = (f: Filters) =>
+  (f.assignee ? 1 : 0) +
+  f.statuses.length +
+  (f.urgentOnly ? 1 : 0) +
+  (f.scope !== "abertas" ? 1 : 0) +
+  (f.doneFrom || f.doneTo ? 1 : 0);
 
 /** hours actually tracked per task (all users) */
 export function useWorkedByTask() {
@@ -50,12 +75,30 @@ export function useWorkedByTask() {
 }
 
 export function applyFilters(tasks: Task[], f: Filters) {
-  return tasks.filter(
-    (t) =>
+  const doneIds = new Set(
+    useStore
+      .getState()
+      .statuses.filter((x) => x.done)
+      .map((x) => x.id),
+  );
+  // completion period: local days, inclusive
+  const inPeriod = (t: Task) => {
+    if (!f.doneFrom && !f.doneTo) return true;
+    const day = t.completedAt ? format(parseISO(t.completedAt), "yyyy-MM-dd") : null;
+    if (!day) return false;
+    return (!f.doneFrom || day >= f.doneFrom) && (!f.doneTo || day <= f.doneTo);
+  };
+  return tasks.filter((t) => {
+    const done = doneIds.has(t.statusId);
+    if (f.scope === "abertas" && done) return false;
+    if (f.scope === "concluidas" && !done) return false;
+    if (done && f.scope !== "abertas" && !inPeriod(t)) return false;
+    return (
       (!f.assignee || t.assigneeId === f.assignee) &&
       (!f.statuses.length || f.statuses.includes(t.statusId)) &&
-      (!f.urgentOnly || t.urgent),
-  );
+      (!f.urgentOnly || t.urgent)
+    );
+  });
 }
 
 export default function ClientPage({ id }: { id: string }) {
@@ -64,6 +107,9 @@ export default function ClientPage({ id }: { id: string }) {
   const client = useStore((s) => s.clients.find((c) => c.id === id));
   const [newTask, setNewTask] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const users = useStore((s) => s.users);
   const statuses = useStore((s) => s.statuses);
   const allTasks = useStore((s) => s.tasks);
@@ -72,18 +118,19 @@ export default function ClientPage({ id }: { id: string }) {
   );
   // guests follow the list (read-only); board and calendar are for the team
   const view: View = guest ? "lista" : savedView;
-  const [filters, setFilters] = useState<Filters>({
-    assignee: null,
-    statuses: [],
-    urgentOnly: false,
-  });
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
 
   if (!client) return <Navigate to="/clientes" replace />;
   const tasks = allTasks.filter((t) => t.clientId === client.id);
-  const members = users.filter((u) => client.memberIds.includes(u.id));
+  // the whole team works on every client; the header shows who has open work here
+  const members = users;
+  const working = users.filter((u) =>
+    tasks.some((t) => t.assigneeId === u.id && !statuses.find((x) => x.id === t.statusId)?.done),
+  );
   const urgentCount = tasks.filter((t) => t.urgent).length;
   const activeFilters =
     (filters.assignee ? 1 : 0) + filters.statuses.length + (filters.urgentOnly ? 1 : 0);
+  const anyFilter = userFilterCount(filters) > 0;
   const pickView = (v: View) => {
     setView(v);
     try {
@@ -121,7 +168,7 @@ export default function ClientPage({ id }: { id: string }) {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <AvatarStack users={members} size={30} />
+            <AvatarStack users={working} size={30} />
             {!guest && !client.archived && (
               <button
                 className="icon-btn"
@@ -131,6 +178,59 @@ export default function ClientPage({ id }: { id: string }) {
               >
                 <Pencil className="h-4 w-4" />
               </button>
+            )}
+            {me.role === "admin" && (
+              <Popover
+                align="right"
+                trigger={
+                  <button
+                    className="icon-btn"
+                    aria-label="Mais opções do cliente"
+                    title="Mais opções"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </button>
+                }
+              >
+                {(close) => (
+                  <div className="w-52 p-1 text-[13px]">
+                    {client.archived ? (
+                      <button
+                        onClick={() => {
+                          useStore.getState().updateClient(client.id, { archived: false });
+                          toast.success(`${client.name} reativado.`);
+                          close();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+                      >
+                        <ArchiveRestore className="h-3.5 w-3.5" />
+                        Reativar cliente
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          setArchiving(true);
+                          close();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover"
+                      >
+                        <Archive className="h-3.5 w-3.5" />
+                        Arquivar cliente
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setDeleting(true);
+                        close();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-danger hover:bg-danger/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Excluir cliente
+                    </button>
+                  </div>
+                )}
+              </Popover>
             )}
           </div>
         </div>
@@ -153,6 +253,28 @@ export default function ClientPage({ id }: { id: string }) {
             />
           )}
           <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              value={filters.scope}
+              onChange={(scope) =>
+                setFilters((f) => ({
+                  ...f,
+                  scope,
+                  ...(scope === "abertas" ? { doneFrom: null, doneTo: null } : {}),
+                }))
+              }
+              options={[
+                { value: "abertas", label: "Em aberto" },
+                { value: "concluidas", label: "Concluídas" },
+                { value: "todas", label: "Todas" },
+              ]}
+            />
+            {filters.scope !== "abertas" && (
+              <DonePeriod
+                from={filters.doneFrom}
+                to={filters.doneTo}
+                onChange={(doneFrom, doneTo) => setFilters((f) => ({ ...f, doneFrom, doneTo }))}
+              />
+            )}
             <button
               onClick={() => setFilters((f) => ({ ...f, urgentOnly: !f.urgentOnly }))}
               className={cn(
@@ -242,7 +364,12 @@ export default function ClientPage({ id }: { id: string }) {
                   {activeFilters > 0 && (
                     <button
                       onClick={() =>
-                        setFilters({ assignee: null, statuses: [], urgentOnly: false })
+                        setFilters((f) => ({
+                          ...f,
+                          assignee: null,
+                          statuses: [],
+                          urgentOnly: false,
+                        }))
                       }
                       className="btn-ghost h-8 w-full"
                     >
@@ -281,7 +408,8 @@ export default function ClientPage({ id }: { id: string }) {
           )}
         </div>
       )}
-      <OlderDone clientId={client.id} />
+      {anyFilter && <ActiveFilters filters={filters} onChange={setFilters} />}
+      {filters.scope !== "abertas" && <OlderDone clientId={client.id} />}
       <div className="flex-1 min-h-0">
         {view === "lista" && <ListView clientId={client.id} filters={filters} />}
         {view === "quadro" && <BoardView clientId={client.id} filters={filters} />}
@@ -289,6 +417,117 @@ export default function ClientPage({ id }: { id: string }) {
       </div>
       <NewTaskModal open={newTask} onClose={() => setNewTask(false)} clientId={client.id} />
       <NewClientModal open={editing} onClose={() => setEditing(false)} client={client} />
+      <ArchiveModal client={archiving ? client : null} onClose={() => setArchiving(false)} />
+      <DeleteClientModal
+        client={deleting ? client : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => void navigate({ to: "/clientes" })}
+      />
+    </div>
+  );
+}
+
+/** completion period of the finished tasks (any dates, including old ones) */
+function DonePeriod({
+  from,
+  to,
+  onChange,
+}: {
+  from: string | null;
+  to: string | null;
+  onChange: (from: string | null, to: string | null) => void;
+}) {
+  return (
+    <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-[12.5px] text-ink-2">
+      <CalendarDays className="h-4 w-4 text-ink-3" />
+      Concluídas de
+      <input
+        type="date"
+        value={from ?? ""}
+        max={to ?? undefined}
+        onChange={(e) => onChange(e.target.value || null, to)}
+        className="bg-transparent text-ink outline-none"
+        aria-label="Concluídas a partir de"
+      />
+      até
+      <input
+        type="date"
+        value={to ?? ""}
+        min={from ?? undefined}
+        onChange={(e) => onChange(from, e.target.value || null)}
+        className="bg-transparent text-ink outline-none"
+        aria-label="Concluídas até"
+      />
+    </span>
+  );
+}
+
+/** what is filtered right now, each one removable, and one button to clear everything */
+function ActiveFilters({
+  filters: f,
+  onChange,
+}: {
+  filters: Filters;
+  onChange: (f: Filters) => void;
+}) {
+  const people = useStore((s) => s.people);
+  const statuses = useStore((s) => s.statuses);
+  const br = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+  const chips: { label: string; clear: Partial<Filters> }[] = [
+    ...(f.scope !== "abertas"
+      ? [
+          {
+            label: f.scope === "concluidas" ? "Somente concluídas" : "Em aberto e concluídas",
+            clear: { scope: "abertas" as const, doneFrom: null, doneTo: null },
+          },
+        ]
+      : []),
+    ...(f.doneFrom || f.doneTo
+      ? [
+          {
+            label: `Concluídas ${f.doneFrom ? `de ${br(f.doneFrom)} ` : ""}${f.doneTo ? `até ${br(f.doneTo)}` : "em diante"}`,
+            clear: { doneFrom: null, doneTo: null },
+          },
+        ]
+      : []),
+    ...(f.assignee
+      ? [
+          {
+            label: `Responsável: ${people.find((u) => u.id === f.assignee)?.name ?? "—"}`,
+            clear: { assignee: null },
+          },
+        ]
+      : []),
+    ...f.statuses.map((id) => ({
+      label: `Status: ${statuses.find((x) => x.id === id)?.name ?? "—"}`,
+      clear: { statuses: f.statuses.filter((x) => x !== id) },
+    })),
+    ...(f.urgentOnly ? [{ label: "Somente urgentes", clear: { urgentOnly: false } }] : []),
+  ];
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-brand/5 px-4 py-2 text-[12.5px] md:px-8">
+      <span className="mr-1 text-ink-3">Filtros aplicados:</span>
+      {chips.map((c) => (
+        <span
+          key={c.label}
+          className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand/10 py-0.5 pl-2.5 pr-1 text-ink"
+        >
+          {c.label}
+          <button
+            onClick={() => onChange({ ...f, ...c.clear })}
+            className="grid h-4 w-4 place-items-center rounded-full text-ink-3 hover:bg-brand/20 hover:text-ink"
+            aria-label={`Remover filtro ${c.label}`}
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </span>
+      ))}
+      <button
+        onClick={() => onChange(NO_FILTERS)}
+        className="ml-1 font-medium text-brand hover:underline"
+      >
+        Limpar filtros
+      </button>
     </div>
   );
 }
@@ -297,13 +536,16 @@ export default function ClientPage({ id }: { id: string }) {
 function OlderDone({ clientId }: { clientId: string }) {
   const loaded = useStore((s) => isScopeLoaded(s.loadedScopes, { clientId }));
   const count = useArchivedDone().byClient.get(clientId) ?? 0;
-  const [asked, setAsked] = useState(false);
+  // looking at finished tasks brings the older ones too
+  const [asked, setAsked] = useState(true);
   const loading = useEnsure(asked ? clientId : null, () => ensureDoneTasks({ clientId }));
   if (loaded || !count) return null;
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-line bg-raised/40 px-4 py-2 text-[13px] text-ink-2 md:px-8">
       <span className="flex-1">
-        Mostrando as tarefas em aberto e as concluídas nos últimos 3 meses.
+        {loading
+          ? "Carregando as concluídas mais antigas…"
+          : "Mostrando as concluídas dos últimos 3 meses."}
       </span>
       <button
         className="btn-outline h-8 text-[12.5px]"

@@ -4,7 +4,7 @@ import { Check } from "lucide-react";
 import { useStore } from "@/store/useStore";
 import type { Client } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { Avatar, Modal, onColor } from "./common";
+import { Modal, onColor } from "./common";
 
 /** client colors: the original ten plus six new ones (checked on #0F131C and #F4F6FA) */
 export const CLIENT_COLORS: { hex: string; name: string }[] = [
@@ -33,7 +33,7 @@ export const swatchRing = (hex: string) =>
     ? "shadow-[inset_0_0_0_1px_rgba(17,22,38,0.28)] dark:shadow-none"
     : "";
 
-/** Create a client (admins) or edit one: everyone renames / recolors, admins also set the team. */
+/** Create a client (admins) or edit one. The whole team works on every client. */
 export function NewClientModal({
   open,
   onClose,
@@ -50,26 +50,21 @@ export function NewClientModal({
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [color, setColor] = useState(CLIENT_COLORS[4]!.hex);
-  const [memberIds, setMemberIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (!open) return;
     setName(client?.name ?? "");
     setColor(client?.color ?? CLIENT_COLORS[4]!.hex);
-    setMemberIds(client?.memberIds ?? users.map((u) => u.id));
-  }, [open, client, users]);
+  }, [open, client]);
 
   const submit = () => {
     if (!name.trim()) return;
     if (client) {
-      updateClient(
-        client.id,
-        isAdmin ? { name: name.trim(), color, memberIds } : { name: name.trim(), color },
-      );
+      updateClient(client.id, { name: name.trim(), color });
       onClose();
       return;
     }
-    const id = addClient({ name: name.trim(), color, memberIds });
+    const id = addClient({ name: name.trim(), color, memberIds: users.map((u) => u.id) });
     onClose();
     void navigate({ to: "/clientes/$id", params: { id } });
   };
@@ -113,31 +108,6 @@ export function NewClientModal({
             ))}
           </div>
         </div>
-        {isAdmin && (
-          <div className="space-y-1.5">
-            <span className="label">Equipe do cliente</span>
-            <div className="flex flex-wrap gap-2">
-              {users.map((u) => {
-                const on = memberIds.includes(u.id);
-                return (
-                  <button
-                    key={u.id}
-                    onClick={() =>
-                      setMemberIds(on ? memberIds.filter((x) => x !== u.id) : [...memberIds, u.id])
-                    }
-                    className={cn(
-                      "flex h-8 items-center gap-2 rounded-full border pl-1 pr-3 text-[12.5px]",
-                      on ? "border-brand bg-brand/10" : "border-line text-ink-3",
-                    )}
-                  >
-                    <Avatar user={u} size={22} />
-                    {u.name.split(" ")[0]}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
         <div className="flex justify-end gap-2 pt-2">
           <button className="btn-ghost" onClick={onClose}>
             Cancelar

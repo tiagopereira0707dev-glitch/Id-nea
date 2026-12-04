@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Link } from "@tanstack/react-router";
 import {
   AtSign,
   CalendarDays,
@@ -22,6 +23,7 @@ import {
   ArrowUp,
   ArrowDown,
   MessageCircle,
+  Paperclip,
 } from "lucide-react";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -31,15 +33,39 @@ import { commentCount, rollup, taskPath } from "@/lib/tasks";
 import { ensureDoneTasks, ensureTaskDetails, useArchivedHours, useEnsure } from "@/lib/sync";
 import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
 import type { Task } from "@/lib/types";
-import { Avatar, Popover, StatusSelect, useNow } from "@/components/common";
+import { Avatar, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { HoursInput } from "./HoursInput";
 import { requestStart, requestStop } from "./TimerFlow";
 import { RichTextEditor, RichTextView } from "./RichText";
 import type { Editor } from "@tiptap/react";
 import { Attachments } from "./Attachments";
+import { Conversation, PendingFiles, useFilePicker } from "./TaskConversation";
 import { TaskTagsCell } from "./TaskTable";
 import { DateField } from "./DatePicker";
+
+/** the address that opens a task directly (after login, when needed) */
+export const taskLink = (id: string) => `${window.location.origin}/?tarefa=${id}`;
+
+/**
+ * Keeps the open task in the address bar (?tarefa=…), so the link can be copied and shared,
+ * and opens the task from such an address.
+ */
+export function useTaskLink() {
+  const openId = useStore((s) => s.openTaskId);
+  // opening from the address, once the data is in
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("tarefa");
+    if (id && /^[0-9a-f-]{36}$/i.test(id)) useStore.getState().openTask(id);
+  }, []);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get("tarefa") ?? null) === openId) return;
+    if (openId) url.searchParams.set("tarefa", openId);
+    else url.searchParams.delete("tarefa");
+    window.history.replaceState(window.history.state, "", url);
+  }, [openId]);
+}
 
 /** "Tarefas anteriores": rows per page */
 const PREV_PAGE = 20;
@@ -267,9 +293,13 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const [, setDraftTick] = useState(0);
   const commentEditor = useRef<Editor | null>(null);
   const [newStep, setNewStep] = useState("");
-  const [tab, setTab] = useState<"comentarios" | "atividade" | "horas" | "anteriores">(
-    "comentarios",
+  const [tab, setTab] = useState<"tudo" | "comentarios" | "atividade" | "horas" | "anteriores">(
+    "tudo",
   );
+  const [showAll, setShowAll] = useState(false);
+  const [files, setFiles] = useState<File[]>([]);
+  const addFiles = (list: File[]) => setFiles((cur) => [...cur, ...list]);
+  const picker = useFilePicker(addFiles);
   const [prevLimit, setPrevLimit] = useState(PREV_PAGE);
   const tabsRef = useRef<HTMLDivElement>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
@@ -330,7 +360,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   // opened from a notification: go to the comment, or back to the unsent text
   useEffect(() => {
     if (!focus) return;
-    setTab("comentarios");
+    setTab((t) => (t === "comentarios" ? t : "tudo"));
     const t = setTimeout(() => {
       if (focus.commentId) {
         document
@@ -347,18 +377,29 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
   const entries = useMemo(() => s.entries.filter((e) => e.taskId === id), [s.entries, id]);
   if (!task)
-    return loadingDetails ? (
-      <div className="flex h-full items-center justify-center p-10 text-[13px] text-ink-3">
-        Carregando tarefa…
+    return (
+      <div className="relative flex h-full w-full max-w-[640px] flex-col items-center justify-center gap-3 border-l border-line bg-surface p-10 text-center text-[13px] text-ink-3 shadow-pop">
+        {loadingDetails ? (
+          "Carregando tarefa…"
+        ) : (
+          <>
+            <span>
+              Tarefa não encontrada. Ela pode ter sido excluída, ou você não tem acesso a ela.
+            </span>
+            <button className="btn-outline h-8 text-[12.5px]" onClick={onClose}>
+              Fechar
+            </button>
+          </>
+        )}
       </div>
-    ) : null;
+    );
 
   const client = s.clients.find((c) => c.id === task.clientId);
   const parent = task.parentId ? s.tasks.find((t) => t.id === task.parentId) : undefined;
   const sections = s.sections
     .filter((x) => x.clientId === task.clientId)
     .sort((a, b) => a.order - b.order);
-  const members = s.users.filter((u) => client?.memberIds.includes(u.id));
+  const members = s.users;
   const worked =
     (archived.byTask.get(id) ?? 0) + entries.reduce((a, e) => a + entryHours(e, now), 0);
   // a delivery shows its own figures plus every step's (each entry counted once)
@@ -391,9 +432,10 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
   const sendComment = async () => {
     const text = comment;
-    if (!text.replace(/<[^>]*>/g, "").trim() || sending) return;
+    const sendingFiles = files;
+    if ((!text.replace(/<[^>]*>/g, "").trim() && !sendingFiles.length) || sending) return;
     setSending(true);
-    const ok = await s.addComment(id, text);
+    const ok = await s.addComment(id, text, sendingFiles);
     setSending(false);
     if (!ok) {
       // the text stays in the editor (and in the draft) to try again
@@ -403,6 +445,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       return;
     }
     savedDraft.current = "";
+    setFiles((cur) => cur.filter((f) => !sendingFiles.includes(f)));
     setComment((cur) => (cur === text ? "" : cur));
     if (commentEditor.current?.getHTML() === text) commentEditor.current.commands.clearContent();
   };
@@ -472,6 +515,19 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             </span>
           </button>
         )}
+        <button
+          className="icon-btn"
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(taskLink(id))
+              .then(() => toast.success("Link da tarefa copiado."))
+              .catch(() => toast.info(taskLink(id)));
+          }}
+          aria-label="Copiar link da tarefa"
+          title="Copiar link da tarefa"
+        >
+          <Link2 className="h-4 w-4" />
+        </button>
         {me.role === "admin" && (
           <button
             className="icon-btn"
@@ -491,8 +547,18 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="flex-1 overflow-y-auto">
         <div className="px-6 pt-5 pb-6 space-y-5">
           <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-ink-3">
-            <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: client?.color }} />
-            {client?.name}
+            {client && (
+              <Link
+                to="/clientes/$id"
+                params={{ id: client.id }}
+                onClick={onClose}
+                className="inline-flex items-center gap-2 rounded-md hover:text-ink hover:underline"
+                title={`Abrir a página de ${client.name}`}
+              >
+                <span className="h-2.5 w-2.5 rounded-[4px]" style={{ background: client.color }} />
+                {client.name}
+              </Link>
+            )}
             <span>/</span>
             {parent ? (
               <button
@@ -518,9 +584,10 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             )}
           </div>
 
-          <input
+          <SavedInput
             value={task.name}
-            onChange={(e) => up({ name: e.target.value })}
+            onSave={(v) => up({ name: v })}
+            aria-label="Nome da tarefa"
             className="w-full bg-transparent font-display text-[22px] font-semibold outline-none rounded-md -mx-1 px-1 hover:bg-hover focus:bg-hover"
           />
 
@@ -606,9 +673,9 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               </div>
             </Field>
             <Field label="Tema">
-              <input
+              <SavedInput
                 value={task.tema}
-                onChange={(e) => up({ tema: e.target.value })}
+                onSave={(v) => up({ tema: v })}
                 className="input h-8"
                 aria-label="Tema"
               />
@@ -791,6 +858,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
           <div className="flex flex-wrap gap-1 px-5 pt-3">
             {(
               [
+                ["tudo", "Comentários + histórico"],
                 [
                   "comentarios",
                   `Comentários (${loadingDetails ? (task.commentCount ?? 0) : comments.length})`,
@@ -822,62 +890,17 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             ))}
           </div>
           <div className="px-6 py-4 space-y-4">
-            {tab === "comentarios" && loadingDetails && !comments.length && (
-              <p className="text-[13px] text-ink-3">Carregando comentários…</p>
-            )}
-            {tab === "comentarios" &&
-              comments.map((c) => {
-                const u = s.people.find((x) => x.id === c.userId);
-                return (
-                  <div
-                    key={c.id}
-                    id={`comment-${c.id}`}
-                    className={cn(
-                      "-mx-2 flex gap-3 rounded-lg px-2 py-1 transition-colors duration-700",
-                      highlight === c.id && "bg-brand/15",
-                      c.pending && "opacity-60",
-                    )}
-                  >
-                    <Avatar user={u} size={30} />
-                    <div className="min-w-0">
-                      <div className="text-[13px]">
-                        <b className="font-semibold">{u?.name}</b>{" "}
-                        <span className="text-ink-3 text-[12px]">
-                          ·{" "}
-                          {c.pending
-                            ? "enviando…"
-                            : formatDistanceToNow(parseISO(c.createdAt), {
-                                locale: ptBR,
-                                addSuffix: true,
-                              })}
-                        </span>
-                      </div>
-                      <RichTextView html={c.text} className="mt-0.5 text-ink-2" />
-                    </div>
-                  </div>
-                );
-              })}
-            {tab === "atividade" && (
-              <ol className="relative border-l border-line ml-2 space-y-3">
-                {[...activity].map((a) => (
-                  <li key={a.id} className="ml-4 text-[13px]">
-                    <span className="absolute -left-[5px] mt-1.5 h-2.5 w-2.5 rounded-full bg-line" />
-                    <b className="font-medium">{s.people.find((u) => u.id === a.userId)?.name}</b>{" "}
-                    <span className="text-ink-2">{a.text}</span>
-                    <span className="text-ink-3 text-[12px]">
-                      {" "}
-                      ·{" "}
-                      {formatDistanceToNow(parseISO(a.createdAt), {
-                        locale: ptBR,
-                        addSuffix: true,
-                      })}
-                    </span>
-                  </li>
-                ))}
-                {!activity.length && (
-                  <li className="ml-4 text-ink-3 text-[13px]">Sem histórico ainda.</li>
-                )}
-              </ol>
+            {(tab === "tudo" || tab === "comentarios" || tab === "atividade") && (
+              <Conversation
+                mode={tab}
+                comments={comments}
+                activity={activity}
+                files={task.attachments ?? []}
+                highlight={highlight}
+                loading={loadingDetails}
+                showAll={showAll}
+                onShowAll={() => setShowAll(true)}
+              />
             )}
             {tab === "anteriores" && (
               <div className="rounded-xl border border-line">
@@ -953,9 +976,22 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
 
       {/* comment composer */}
-      <div className="border-t border-line p-4 flex items-end gap-2 shrink-0 bg-surface">
+      <div
+        className="border-t border-line p-4 flex items-end gap-2 shrink-0 bg-surface"
+        onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return;
+          e.preventDefault();
+          addFiles([...e.dataTransfer.files]);
+        }}
+      >
         <Avatar user={me} size={30} />
         <div className="min-w-0 flex-1">
+          <PendingFiles
+            files={files}
+            onRemove={(i) => setFiles((f) => f.filter((_, k) => k !== i))}
+          />
+          {picker.input}
           <RichTextEditor
             value={comment}
             onChange={setComment}
@@ -964,44 +1000,56 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             placeholder="Comente ou digite @ para mencionar alguém…"
             onSubmit={() => void sendComment()}
             editorRef={commentEditor}
+            onFiles={addFiles}
+            maxHeight="35vh"
           />
           <div className="flex items-center justify-between px-1 pt-1.5">
-            <Popover
-              trigger={
-                <button
-                  className="icon-btn h-7 w-7"
-                  aria-label="Mencionar"
-                  title="Mencionar (ou digite @)"
-                >
-                  <AtSign className="h-4 w-4" />
-                </button>
-              }
-            >
-              {(c) => (
-                <div className="w-52 p-1">
-                  {s.users.map((u) => (
-                    <button
-                      key={u.id}
-                      onClick={() => {
-                        commentEditor.current
-                          ?.chain()
-                          .focus()
-                          .insertContent([
-                            { type: "mention", attrs: { id: u.id, label: u.name } },
-                            { type: "text", text: " " },
-                          ])
-                          .run();
-                        c();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover"
-                    >
-                      <Avatar user={u} size={20} />
-                      {u.name}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </Popover>
+            <div className="flex items-center">
+              <button
+                className="icon-btn h-7 w-7"
+                onClick={picker.open}
+                aria-label="Anexar arquivos ao comentário"
+                title="Anexar arquivos (ou arraste para a caixa de comentário)"
+              >
+                <Paperclip className="h-4 w-4" />
+              </button>
+              <Popover
+                trigger={
+                  <button
+                    className="icon-btn h-7 w-7"
+                    aria-label="Mencionar"
+                    title="Mencionar (ou digite @)"
+                  >
+                    <AtSign className="h-4 w-4" />
+                  </button>
+                }
+              >
+                {(c) => (
+                  <div className="w-52 p-1">
+                    {s.users.map((u) => (
+                      <button
+                        key={u.id}
+                        onClick={() => {
+                          commentEditor.current
+                            ?.chain()
+                            .focus()
+                            .insertContent([
+                              { type: "mention", attrs: { id: u.id, label: u.name } },
+                              { type: "text", text: " " },
+                            ])
+                            .run();
+                          c();
+                        }}
+                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover"
+                      >
+                        <Avatar user={u} size={20} />
+                        {u.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+            </div>
             <span className="text-[11.5px] text-ink-3">
               {comment && comment === savedDraft.current && comment.replace(/<[^>]*>/g, "").trim()
                 ? "Rascunho salvo · "
@@ -1010,7 +1058,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             </span>
             <button
               onClick={() => void sendComment()}
-              disabled={!comment.replace(/<[^>]*>/g, "").trim() || sending}
+              disabled={(!comment.replace(/<[^>]*>/g, "").trim() && !files.length) || sending}
               className="btn-primary h-7 px-3 text-[12px]"
             >
               <Send className="h-3.5 w-3.5" />

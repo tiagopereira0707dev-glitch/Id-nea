@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Link } from "@tanstack/react-router";
 import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { chipStyle, cn, dayLabel, fmtHM, isOverdue } from "@/lib/utils";
@@ -21,6 +22,7 @@ import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
 import { HoursInput } from "./HoursInput";
 import { DateField } from "./DatePicker";
 import { childrenOf, rollup, taskById } from "@/lib/tasks";
+import { TaskSelectionBar } from "./TaskSelectionBar";
 
 // ---------------------------------------------------------------------------
 // Columns
@@ -51,10 +53,69 @@ const COLUMN_DEFS: Record<ColumnId, { label: string; width: number; align?: "rig
 
 const NAME_MIN = 220;
 
+const collator = new Intl.Collator("pt-BR", { sensitivity: "base", numeric: true });
+
+/** the value a column is sorted by; empty values always go last */
+function sortKey(
+  t: Task,
+  col: SortCol,
+  ctx: {
+    clientName: (id: string) => string;
+    statusOrder: (id: string) => number;
+    personName: (id: string | null) => string;
+    worked: (id: string) => number;
+  },
+): string | number | null {
+  switch (col) {
+    case "name":
+      return t.name || null;
+    case "workDate":
+      return t.workDate ? `${t.workDate} ${t.workTime ?? "99:99"}` : null;
+    case "dueDate":
+      return t.dueDate ? `${t.dueDate} ${t.dueTime ?? "99:99"}` : null;
+    case "client":
+      return ctx.clientName(t.clientId) || null;
+    case "status":
+      return ctx.statusOrder(t.statusId);
+    case "assignee":
+      return t.assigneeId ? ctx.personName(t.assigneeId) || null : null;
+    case "tema":
+      return t.tema || null;
+    case "tags":
+      return t.tagIds.length || null;
+    case "estimate":
+      return t.estimateHours;
+    case "worked":
+      return ctx.worked(t.id);
+  }
+}
+
+function sortTasks(
+  list: Task[],
+  sort: { col: SortCol; dir: "asc" | "desc" },
+  ctx: Parameters<typeof sortKey>[2],
+) {
+  const dir = sort.dir === "asc" ? 1 : -1;
+  return list
+    .map((t) => ({ t, k: sortKey(t, sort.col, ctx) }))
+    .sort((a, b) => {
+      if (a.k === null || b.k === null) return a.k === b.k ? 0 : a.k === null ? 1 : -1;
+      const c =
+        typeof a.k === "number" && typeof b.k === "number"
+          ? a.k - b.k
+          : collator.compare(String(a.k), String(b.k));
+      return c * dir;
+    })
+    .map((x) => x.t);
+}
+
+type SortCol = ColumnId | "name";
 interface ColumnPrefs {
   order: ColumnId[];
   hidden: ColumnId[];
   widths: Partial<Record<ColumnId | "name", number>>;
+  /** click on a column title: ascending, then descending, then the list's own order */
+  sort?: { col: SortCol; dir: "asc" | "desc" } | null;
 }
 
 /** Column choice, order and widths, saved per person and per screen. */
@@ -327,14 +388,20 @@ function Cell({
       );
     }
     case "client":
+      if (!client) return null;
       return (
-        <span className="flex min-w-0 items-center gap-2 px-1.5 text-[13px]">
+        <Link
+          to="/clientes/$id"
+          params={{ id: client.id }}
+          className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-[13px] hover:bg-hover hover:underline"
+          title={`Abrir a página de ${client.name}`}
+        >
           <span
             className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
-            style={{ background: client?.color }}
+            style={{ background: client.color }}
           />
-          <span className="truncate">{client?.name}</span>
-        </span>
+          <span className="truncate">{client.name}</span>
+        </Link>
       );
     case "status":
       return (
@@ -429,6 +496,60 @@ export function TaskTable({
 }) {
   const { prefs, setPrefs, reset } = useColumnPrefs(storageKey, defaultColumns);
   const guest = useIsGuest();
+  const clients = useStore((s) => s.clients);
+  const statuses = useStore((s) => s.statuses);
+  const people = useStore((s) => s.people);
+  const sort = prefs.sort ?? null;
+  // sorted inside each group; the manual order (drag and drop) is back when sorting is off
+  const shown = useMemo(() => {
+    if (!sort) return groups;
+    const ctx = {
+      clientName: (id: string) => clients.find((c) => c.id === id)?.name ?? "",
+      statusOrder: (id: string) => statuses.find((x) => x.id === id)?.order ?? 0,
+      personName: (id: string | null) => people.find((u) => u.id === id)?.name ?? "",
+      worked: (id: string) => worked.get(id) ?? 0,
+    };
+    return groups.map((g) => ({ ...g, tasks: sortTasks(g.tasks, sort, ctx) }));
+  }, [groups, sort, clients, statuses, people, worked]);
+  const resizedAt = useRef(0);
+  const toggleSort = (col: SortCol) =>
+    // the click that ends a width drag is not a sort
+    Date.now() - resizedAt.current > 300 &&
+    setPrefs({
+      ...prefsRef.current,
+      sort:
+        sort?.col !== col ? { col, dir: "asc" } : sort.dir === "asc" ? { col, dir: "desc" } : null,
+    });
+
+  // selection: Ctrl/Cmd + click picks tasks one by one, Shift + click a range
+  const [selected, setSelected] = useState<string[]>([]);
+  const anchor = useRef<string | null>(null);
+  const rendered = useRef(new Map<string, string[]>());
+  const clearSelection = useCallback(() => setSelected([]), []);
+  const select = useCallback((id: string, e: { ctrl: boolean; shift: boolean }) => {
+    if (e.shift && anchor.current) {
+      const flat = [...rendered.current.values()].flat();
+      const a = flat.indexOf(anchor.current);
+      const b = flat.indexOf(id);
+      if (a >= 0 && b >= 0) {
+        const range = flat.slice(Math.min(a, b), Math.max(a, b) + 1);
+        setSelected((cur) => (e.ctrl ? [...new Set([...cur, ...range])] : range));
+        return;
+      }
+    }
+    anchor.current = id;
+    setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  }, []);
+  // tasks that left the list (filters, deleted) leave the selection too
+  useEffect(() => {
+    const visible = new Set(groups.flatMap((g) => g.tasks.map((t) => t.id)));
+    setSelected((cur) => {
+      const next = cur.filter(
+        (id) => visible.has(id) || [...rendered.current.values()].some((l) => l.includes(id)),
+      );
+      return next.length === cur.length ? cur : next;
+    });
+  }, [groups]);
   // guests never see hours
   const cols = prefs.order.filter(
     (c) => !prefs.hidden.includes(c) && !(guest && (c === "estimate" || c === "worked")),
@@ -456,6 +577,7 @@ export function TaskTable({
     };
     const onUp = () => {
       drag.current = null;
+      resizedAt.current = Date.now();
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       document.body.style.cursor = "";
@@ -480,16 +602,25 @@ export function TaskTable({
         {toolbar}
         <ColumnsMenu prefs={prefs} setPrefs={setPrefs} reset={reset} />
       </div>
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+      {/* scrolls on its own so the column titles stay on top, also when scrolling sideways */}
+      <div className="max-h-[calc(100dvh-7.5rem)] overflow-auto rounded-xl border border-line bg-surface">
         <div style={{ minWidth }}>
           <div
-            className="sticky top-0 z-10 grid h-10 items-center border-b border-line bg-raised/60 text-[12px] font-medium text-ink-3"
+            className="sticky top-0 z-20 grid h-10 items-center border-b border-line bg-raised text-[12px] font-medium text-ink-3"
             style={{ gridTemplateColumns: template }}
           >
-            <HeaderCell label="Nome" className="pl-12" onResize={(e) => startResize("name", e)} />
+            <HeaderCell
+              label="Nome"
+              className="pl-12"
+              onResize={(e) => startResize("name", e)}
+              sort={sort?.col === "name" ? sort.dir : null}
+              onSort={() => toggleSort("name")}
+            />
             {cols.map((c) => (
               <HeaderCell
                 key={c}
+                sort={sort?.col === c ? sort.dir : null}
+                onSort={() => toggleSort(c)}
                 label={COLUMN_DEFS[c].label}
                 className={COLUMN_DEFS[c].align === "right" ? "justify-end text-right" : ""}
                 onResize={(e) => startResize(c, e)}
@@ -526,7 +657,7 @@ export function TaskTable({
             ))}
             <div />
           </div>
-          {groups.map((g, i) => (
+          {shown.map((g, i) => (
             <Group
               key={g.id}
               group={g}
@@ -534,7 +665,10 @@ export function TaskTable({
               cols={cols}
               template={template}
               worked={worked}
-              onMove={onMove}
+              onMove={sort ? undefined : onMove}
+              selected={selected}
+              onSelect={guest ? undefined : select}
+              rendered={rendered.current}
               onAddTask={onAddTask}
               menu={groupMenu?.(g, i)}
               onRename={onRenameGroup}
@@ -549,6 +683,22 @@ export function TaskTable({
           )}
         </div>
       </div>
+      {sort && onMove && (
+        <p className="mt-1.5 text-[12px] text-ink-3">
+          Ordenado por {sort.col === "name" ? "Nome" : COLUMN_DEFS[sort.col].label} (
+          {sort.dir === "asc" ? "crescente" : "decrescente"}). Para arrastar tarefas,{" "}
+          <button className="text-brand hover:underline" onClick={() => toggleSort(sort.col)}>
+            {sort.dir === "asc" ? "inverta" : "remova"}
+          </button>{" "}
+          a ordenação{sort.dir === "asc" ? " e clique de novo para removê-la" : ""}.
+        </p>
+      )}
+      <TaskSelectionBar
+        ids={selected}
+        onClear={clearSelection}
+        groups={onMove ? groups.map((g) => ({ id: g.id, name: g.name })) : undefined}
+        onMove={onMove}
+      />
     </div>
   );
 }
@@ -557,6 +707,8 @@ function HeaderCell({
   label,
   className,
   onResize,
+  sort,
+  onSort,
   onDragStart,
   onDragOver,
   onDrop,
@@ -567,6 +719,8 @@ function HeaderCell({
   label: string;
   className?: string;
   onResize: (e: React.MouseEvent) => void;
+  sort?: "asc" | "desc" | null;
+  onSort?: () => void;
   onDragStart?: (e: React.DragEvent) => void;
   onDragOver?: (e: React.DragEvent) => void;
   onDrop?: (e: React.DragEvent) => void;
@@ -581,17 +735,28 @@ function HeaderCell({
       onDragOver={onDragOver}
       onDrop={onDrop}
       onDragEnd={onDragEnd}
-      title={onDragStart ? "Arraste para mudar a posição da coluna" : undefined}
+      onClick={onSort}
+      aria-sort={sort === "asc" ? "ascending" : sort === "desc" ? "descending" : undefined}
+      title={
+        onSort
+          ? `Clique para ordenar${onDragStart ? " · arraste para mudar a posição da coluna" : ""}`
+          : undefined
+      }
       className={cn(
-        "relative flex h-full items-center truncate border-r border-line/60 px-2.5",
-        onDragStart && "cursor-grab select-none active:cursor-grabbing",
+        "relative flex h-full items-center gap-1 truncate border-r border-line/60 px-2.5",
+        onSort && "cursor-pointer select-none hover:text-ink",
+        onDragStart && "active:cursor-grabbing",
+        sort && "text-brand",
         dragging && "opacity-40",
         dropTarget && "bg-brand/15 shadow-[inset_2px_0_0_0_rgb(var(--brand))]",
         className,
       )}
     >
       <span className="truncate">{label}</span>
+      {sort === "asc" && <ArrowUp className="h-3.5 w-3.5 shrink-0" aria-label="crescente" />}
+      {sort === "desc" && <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-label="decrescente" />}
       <span
+        onClick={(e) => e.stopPropagation()}
         onMouseDown={onResize}
         className="absolute -right-1 top-0 z-10 h-full w-2 cursor-col-resize hover:bg-brand/40"
         title="Arraste para ajustar a largura"
@@ -614,7 +779,13 @@ function Group({
   nestSteps,
   totalLabel,
   totalTitle,
+  selected,
+  onSelect,
+  rendered,
 }: {
+  selected: string[];
+  onSelect: ((id: string, e: { ctrl: boolean; shift: boolean }) => void) | undefined;
+  rendered: Map<string, string[]>;
   group: TaskGroup;
   index: number;
   cols: ColumnId[];
@@ -645,6 +816,17 @@ function Group({
     setDropAtState(v);
   };
   useEffect(() => setName(group.name), [group.name]);
+  // the order on screen, for Shift + click ranges
+  rendered.set(
+    group.id,
+    open
+      ? group.tasks.flatMap((t) => [
+          t.id,
+          ...(collapsed.has(t.id) ? [] : stepsOf(t.id).map((st) => st.id)),
+        ])
+      : [],
+  );
+  useEffect(() => () => void rendered.delete(group.id), [rendered, group.id]);
 
   // a delivery already includes its steps, so each time entry is counted once
   const totals = useMemo(() => {
@@ -735,6 +917,8 @@ function Group({
                     })
                   }
                   draggable={!!onMove}
+                  selected={selected.includes(t.id)}
+                  onSelect={onSelect}
                   dropBefore={dropAt === t.id}
                   onDragOver={(e) => {
                     if (!onMove) return;
@@ -752,6 +936,8 @@ function Group({
                       template={template}
                       worked={worked.get(st.id) ?? 0}
                       isStep
+                      selected={selected.includes(st.id)}
+                      onSelect={onSelect}
                       draggable={false}
                       dropBefore={false}
                       onDragOver={() => {}}
@@ -852,7 +1038,11 @@ function Row({
   expanded = false,
   onToggle,
   isStep = false,
+  selected = false,
+  onSelect,
 }: {
+  selected?: boolean;
+  onSelect?: ((id: string, e: { ctrl: boolean; shift: boolean }) => void) | undefined;
   task: Task;
   cols: ColumnId[];
   template: string;
@@ -868,18 +1058,31 @@ function Row({
 }) {
   const openTask = useStore((s) => s.openTask);
   const done = useTaskDone(task);
+  const rowRef = useRef<HTMLDivElement>(null);
   return (
     <div
-      draggable={draggable}
-      onDragStart={(e) => {
-        e.dataTransfer.setData("text/task", task.id);
-        e.dataTransfer.effectAllowed = "move";
-      }}
+      ref={rowRef}
       onDragOver={onDragOver}
-      onClick={() => openTask(task.id)}
+      // with Ctrl/Cmd or Shift a click only selects: nothing inside the row opens or completes
+      onClickCapture={(e) => {
+        if (!onSelect || !(e.ctrlKey || e.metaKey || e.shiftKey)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        window.getSelection()?.removeAllRanges();
+        onSelect(task.id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
+      }}
+      onMouseDown={(e) => e.shiftKey && onSelect && e.preventDefault()}
+      onClick={() => {
+        // selecting text to copy does not open the task
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && rowRef.current?.contains(sel.anchorNode)) return;
+        openTask(task.id);
+      }}
+      aria-selected={selected || undefined}
       className={cn(
         "group/row relative grid h-11 cursor-pointer items-center border-b border-line/60 text-[13.5px] hover:bg-hover/60",
         isStep && "bg-raised/40 text-[13px]",
+        selected && "bg-brand/15 hover:bg-brand/20 shadow-[inset_3px_0_0_0_rgb(var(--brand))]",
         dropBefore &&
           "before:absolute before:inset-x-0 before:-top-px before:h-0.5 before:bg-brand",
       )}
@@ -889,12 +1092,24 @@ function Row({
         {isStep ? (
           <CornerDownRight className="ml-6 h-3.5 w-3.5 shrink-0 text-ink-3" />
         ) : (
-          <GripVertical
-            className={cn(
-              "h-4 w-4 shrink-0 text-ink-3 opacity-0",
-              draggable && "cursor-grab group-hover/row:opacity-100",
-            )}
-          />
+          <span
+            draggable={draggable}
+            onDragStart={(e) => {
+              e.dataTransfer.setData("text/task", task.id);
+              e.dataTransfer.effectAllowed = "move";
+              if (rowRef.current) e.dataTransfer.setDragImage(rowRef.current, 20, 20);
+            }}
+            onClick={(e) => draggable && e.stopPropagation()}
+            title={draggable ? "Arraste para mudar a posição" : undefined}
+            className={cn("shrink-0", draggable && "cursor-grab active:cursor-grabbing")}
+          >
+            <GripVertical
+              className={cn(
+                "h-4 w-4 text-ink-3 opacity-0",
+                draggable && "group-hover/row:opacity-100",
+              )}
+            />
+          </span>
         )}
         {stepCount > 0 && (
           <button
@@ -922,7 +1137,6 @@ function Row({
           key={c}
           className="flex h-full min-w-0 items-center border-r border-line/60 px-1"
           onClick={(e) =>
-            c !== "client" &&
             c !== "tema" &&
             c !== "worked" &&
             !(c === "estimate" && rolledEstimate !== undefined) &&

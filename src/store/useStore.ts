@@ -121,6 +121,8 @@ interface State {
   // clients & sections
   addClient: (c: Omit<Client, "id">) => string;
   updateClient: (id: string, patch: Partial<Client>) => void;
+  /** admins: removes the client and everything in it (tasks, comments, files, hours) */
+  deleteClient: (id: string) => Promise<boolean>;
   addSection: (clientId: string, name: string) => void;
   renameSection: (id: string, name: string) => void;
   /** tasks move to `moveTo` (default: the first other section) */
@@ -146,10 +148,16 @@ interface State {
   deleteTask: (id: string) => void;
   moveTask: (id: string, sectionId: string, beforeId: string | null) => void;
   /** resolves false when the comment could not be published (the text stays in the editor) */
-  addComment: (taskId: string, text: string) => Promise<boolean>;
+  addComment: (taskId: string, text: string, files?: File[]) => Promise<boolean>;
+  /** author only */
+  editComment: (id: string, text: string) => Promise<boolean>;
+  /** author only */
+  deleteComment: (id: string) => void;
+  /** anyone on the team */
+  pinComment: (id: string, pinned: boolean) => void;
   saveDraft: (taskId: string, body: string) => void;
   remindDrafts: () => void;
-  addAttachments: (taskId: string, files: File[]) => void;
+  addAttachments: (taskId: string, files: File[], commentId?: string | null) => void;
   removeAttachment: (taskId: string, attachment: Attachment) => void;
   setAttachmentGuest: (taskId: string, attachmentId: string, visible: boolean) => void;
   openAttachment: (attachment: Attachment) => void;
@@ -538,6 +546,22 @@ export const useStore = create<State>()(
           set((s) => ({ clients: s.clients.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
           push(() => remote.updateClient(id, patch));
         },
+        deleteClient: async (id) => {
+          const ok = await push(() => remote.deleteClient(id), { timeout: 120_000 });
+          if (!ok) return false;
+          set((s) => {
+            const taskIds = new Set(s.tasks.filter((t) => t.clientId === id).map((t) => t.id));
+            return {
+              clients: s.clients.filter((c) => c.id !== id),
+              sections: s.sections.filter((x) => x.clientId !== id),
+              tasks: s.tasks.filter((t) => !taskIds.has(t.id)),
+              comments: s.comments.filter((c) => !taskIds.has(c.taskId)),
+              entries: s.entries.filter((e) => e.clientId !== id),
+              openTaskId: s.openTaskId && taskIds.has(s.openTaskId) ? null : s.openTaskId,
+            };
+          });
+          return true;
+        },
         addSection: (clientId, name) => {
           const section: Section = {
             id: uid(),
@@ -763,7 +787,7 @@ export const useStore = create<State>()(
           set({ tasks: s.tasks.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id)! } : t)) });
           push(() => remote.reorderTasks(moved));
         },
-        addComment: async (taskId, text) => {
+        addComment: async (taskId, text, files = []) => {
           const task = get().tasks.find((t) => t.id === taskId);
           const userId = get().currentUserId;
           const comment: Comment = {
@@ -783,6 +807,7 @@ export const useStore = create<State>()(
             set((s) => ({ comments: s.comments.filter((c) => c.id !== comment.id) }));
             return false;
           }
+          if (files.length) get().addAttachments(taskId, files, comment.id);
           set((s) => ({
             comments: s.comments.map((c) => (c.id === comment.id ? { ...c, pending: false } : c)),
             drafts: s.drafts.filter((d) => !(d.userId === userId && d.taskId === taskId)),
@@ -804,6 +829,47 @@ export const useStore = create<State>()(
             ),
           );
           return true;
+        },
+        editComment: async (id, text) => {
+          const before = get().comments.find((c) => c.id === id);
+          if (!before || before.userId !== get().currentUserId) return false;
+          set((s) => ({
+            comments: s.comments.map((c) => (c.id === id ? { ...c, text, editedAt: now() } : c)),
+          }));
+          const ok = await push(() => remote.editComment(id, text), { quiet: true });
+          if (!ok) set((s) => ({ comments: s.comments.map((c) => (c.id === id ? before : c)) }));
+          return ok;
+        },
+        deleteComment: (id) => {
+          const c = get().comments.find((x) => x.id === id);
+          if (!c || c.userId !== get().currentUserId) return;
+          set((s) => ({
+            comments: s.comments.filter((x) => x.id !== id),
+            tasks: s.tasks.map((t) =>
+              t.id === c.taskId
+                ? {
+                    ...t,
+                    commentCount: Math.max(0, (t.commentCount ?? 1) - 1),
+                    attachments: (t.attachments ?? []).filter((a) => a.commentId !== id),
+                  }
+                : t,
+            ),
+          }));
+          push(() => remote.deleteComment(id));
+        },
+        pinComment: (id, pinned) => {
+          set((s) => ({
+            comments: s.comments.map((c) =>
+              c.id === id
+                ? {
+                    ...c,
+                    pinnedAt: pinned ? now() : null,
+                    pinnedBy: pinned ? s.currentUserId : null,
+                  }
+                : c,
+            ),
+          }));
+          push(() => remote.pinComment(id, pinned));
         },
         saveDraft: (taskId, body) => {
           const userId = get().currentUserId;
@@ -865,7 +931,7 @@ export const useStore = create<State>()(
             ],
           }));
         },
-        addAttachments: (taskId, files) => {
+        addAttachments: (taskId, files, commentId = null) => {
           const attach = (a: Attachment) =>
             set((s) => ({
               tasks: s.tasks.map((t) =>
@@ -879,12 +945,19 @@ export const useStore = create<State>()(
               size: file.size,
               uploadedBy: get().currentUserId,
               createdAt: now(),
+              commentId,
             };
             if (isCloud) {
               push(async () =>
                 attach({
                   ...base,
-                  url: await remote.uploadAttachment(taskId, file, base.id, base.uploadedBy),
+                  url: await remote.uploadAttachment(
+                    taskId,
+                    file,
+                    base.id,
+                    base.uploadedBy,
+                    commentId,
+                  ),
                 }),
               );
             } else if (file.size > MAX_DEMO_FILE) {

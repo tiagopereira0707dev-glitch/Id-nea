@@ -1,6 +1,6 @@
 // Clientes: one row per client (name with its color, situation). Opens on "Ativos";
 // "Inativos" lists archived clients, whose history stays available.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   AlertTriangle,
@@ -10,9 +10,12 @@ import {
   Pencil,
   Plus,
   Search,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useMe, useStore } from "@/store/useStore";
+import { remote } from "@/lib/db";
+import { isCloud } from "@/integrations/supabase/client";
 import type { Client } from "@/lib/types";
 import { cn, entryHours, fmtHM, isOverdue } from "@/lib/utils";
 import { norm } from "@/components/TimerBar";
@@ -22,7 +25,7 @@ import { useArchivedHours } from "@/lib/sync";
 
 type Tab = "ativos" | "inativos";
 
-function ArchiveModal({ client, onClose }: { client: Client | null; onClose: () => void }) {
+export function ArchiveModal({ client, onClose }: { client: Client | null; onClose: () => void }) {
   const s = useStore();
   if (!client) return null;
   const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
@@ -66,6 +69,119 @@ function ArchiveModal({ client, onClose }: { client: Client | null; onClose: () 
   );
 }
 
+/** admins: removes a client and everything in it, after showing what will go */
+export function DeleteClientModal({
+  client,
+  onClose,
+  onDeleted,
+}: {
+  client: Client | null;
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
+  const deleteClient = useStore((s) => s.deleteClient);
+  const [usage, setUsage] = useState<Awaited<ReturnType<typeof remote.clientUsage>> | null>(null);
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    setUsage(null);
+    setTyped("");
+    if (!client) return;
+    if (!isCloud) {
+      const st = useStore.getState();
+      const ids = new Set(st.tasks.filter((t) => t.clientId === client.id).map((t) => t.id));
+      setUsage({
+        tasks: ids.size,
+        comments: st.comments.filter((c) => ids.has(c.taskId)).length,
+        attachments: st.tasks
+          .filter((t) => ids.has(t.id))
+          .reduce((a, t) => a + (t.attachments?.length ?? 0), 0),
+        entries: st.entries.filter((e) => e.clientId === client.id).length,
+        hours: st.entries
+          .filter((e) => e.clientId === client.id)
+          .reduce((a, e) => a + entryHours(e), 0),
+      });
+      return;
+    }
+    void remote
+      .clientUsage(client.id)
+      .then(setUsage)
+      .catch(() => toast.error("Não foi possível conferir o que este cliente contém."));
+  }, [client]);
+  if (!client) return null;
+  const empty = usage && !usage.tasks && !usage.entries;
+  // with history, the name has to be typed to confirm
+  const ok = !!usage && (empty || typed.trim() === client.name.trim());
+  const lines = usage
+    ? [
+        [usage.tasks, "tarefa", "tarefas", " (com as etapas)"],
+        [usage.comments, "comentário", "comentários", ""],
+        [usage.attachments, "anexo", "anexos", ""],
+        [usage.entries, "registro de horas", "registros de horas", ` (${fmtHM(usage.hours)})`],
+      ].filter(([n]) => Number(n) > 0)
+    : [];
+  return (
+    <Modal open onClose={onClose} title={`Excluir ${client.name}`}>
+      <div className="space-y-4 text-[13.5px]">
+        {!usage ? (
+          <p className="text-ink-3">Conferindo o que este cliente contém…</p>
+        ) : empty ? (
+          <p className="text-ink-2">
+            Este cliente não tem tarefas nem horas registradas. O cadastro será removido.
+          </p>
+        ) : (
+          <div className="space-y-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2.5 text-danger">
+            <p className="flex gap-2 font-medium">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              Também serão excluídos definitivamente:
+            </p>
+            <ul className="ml-6 list-disc space-y-0.5">
+              {lines.map(([n, one, many, extra]) => (
+                <li key={String(one)}>
+                  <b>{String(n)}</b> {Number(n) === 1 ? one : many}
+                  {extra}
+                </li>
+              ))}
+            </ul>
+            <p className="text-ink-2">
+              Para manter esse histórico, use <b>Arquivar</b> em vez de excluir.
+            </p>
+          </div>
+        )}
+        {usage && !empty && (
+          <label className="block space-y-1.5">
+            <span className="text-ink-2">
+              Digite <b>{client.name}</b> para confirmar:
+            </span>
+            <input value={typed} onChange={(e) => setTyped(e.target.value)} className="input" />
+          </label>
+        )}
+        <div className="flex justify-end gap-2">
+          <button className="btn-ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            className="btn h-9 bg-danger px-4 text-white hover:brightness-110 disabled:opacity-50"
+            disabled={!ok || busy}
+            onClick={async () => {
+              setBusy(true);
+              const done = await deleteClient(client.id);
+              setBusy(false);
+              if (!done) return;
+              toast.success(`${client.name} excluído.`);
+              onClose();
+              onDeleted?.();
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+            {busy ? "Excluindo…" : "Excluir cliente"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Clients() {
   const s = useStore();
   const archived = useArchivedHours();
@@ -74,6 +190,7 @@ export default function Clients() {
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
   const [archiving, setArchiving] = useState<Client | null>(null);
+  const [deleting, setDeleting] = useState<Client | null>(null);
   const [tab, setTab] = useState<Tab>("ativos");
   const [q, setQ] = useState("");
   const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
@@ -134,7 +251,7 @@ export default function Clients() {
           <span>Situação</span>
           <span className="text-right">Em aberto</span>
           <span className="text-right">Horas</span>
-          <span>Equipe</span>
+          <span>Responsáveis</span>
           <span />
         </div>
         {visible.map((c) => {
@@ -178,7 +295,10 @@ export default function Clients() {
                 )}
               </span>
               <span className="text-[13px] text-ink-2 tnum md:text-right">{fmtHM(hours)}</span>
-              <AvatarStack users={s.users.filter((u) => c.memberIds.includes(u.id))} size={24} />
+              <AvatarStack
+                users={s.users.filter((u) => open.some((t) => t.assigneeId === u.id))}
+                size={24}
+              />
               <div className="flex flex-wrap gap-1 md:justify-end">
                 {!c.archived && (
                   <button
@@ -218,6 +338,16 @@ export default function Clients() {
                     Reativar
                   </button>
                 )}
+                {admin && (
+                  <button
+                    className="icon-btn h-8 w-8 hover:text-danger"
+                    onClick={() => setDeleting(c)}
+                    aria-label={`Excluir ${c.name}`}
+                    title="Excluir cliente"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -239,6 +369,7 @@ export default function Clients() {
         client={editing ?? undefined}
       />
       <ArchiveModal client={archiving} onClose={() => setArchiving(null)} />
+      <DeleteClientModal client={deleting} onClose={() => setDeleting(null)} />
     </div>
   );
 }

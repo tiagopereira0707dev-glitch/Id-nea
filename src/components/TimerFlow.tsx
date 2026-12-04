@@ -197,6 +197,7 @@ function StopDialog() {
             }}
             mentions
             autoFocus
+            maxHeight="min(38vh, 320px)"
             placeholder="Ex.: Ajustei os títulos das páginas e enviei para revisão. Use @ para mencionar."
             onSubmit={() => (html ? finish(true) : setReminded(true))}
           />

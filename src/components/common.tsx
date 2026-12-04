@@ -418,15 +418,20 @@ export function Modal({
   useClickOutside(ref, onClose, open);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/50 backdrop-blur-[2px] p-4 pt-[10vh] animate-fade-in">
-      <div ref={ref} className="card w-full shadow-pop" style={{ maxWidth: width }}>
-        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+    <div className="fixed inset-0 z-[60] flex items-start justify-center bg-black/50 backdrop-blur-[2px] p-4 pt-[6vh] sm:pt-[10vh] animate-fade-in">
+      {/* never taller than the screen: the content scrolls inside */}
+      <div
+        ref={ref}
+        className="card flex max-h-[calc(100dvh-8vh)] w-full flex-col shadow-pop sm:max-h-[calc(100dvh-14vh)]"
+        style={{ maxWidth: width }}
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-line px-5 py-3.5">
           <h3 className="text-[15px] font-semibold">{title}</h3>
           <button className="icon-btn" onClick={onClose} aria-label="Fechar">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="min-h-0 overflow-y-auto p-5">{children}</div>
       </div>
     </div>
   );
@@ -484,5 +489,66 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * Text field for a saved value (task name, tema…). What is typed stays in the field and is
+ * saved after a short pause or when leaving it; changes from the server only show up while the
+ * field is not being edited, so the cursor never jumps and no letter is lost.
+ */
+export function SavedInput({
+  value,
+  onSave,
+  delay = 700,
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & {
+  value: string;
+  onSave: (v: string) => void;
+  delay?: number;
+}) {
+  const [text, setText] = useState(value);
+  const editing = useRef(false);
+  const last = useRef(value);
+  const saveRef = useRef(onSave);
+  saveRef.current = onSave;
+  useEffect(() => {
+    if (!editing.current) setText(value);
+  }, [value]);
+  const commit = useCallback((v: string) => {
+    if (v === last.current) return;
+    last.current = v;
+    saveRef.current(v);
+  }, []);
+  useEffect(() => {
+    if (text === last.current || !editing.current) return;
+    const t = setTimeout(() => commit(text), delay);
+    return () => clearTimeout(t);
+  }, [text, delay, commit]);
+  // closing the task right after typing still saves
+  const latest = useRef(text);
+  latest.current = text;
+  useEffect(() => () => commit(latest.current), [commit]);
+  useEffect(() => {
+    if (!editing.current) last.current = value;
+  }, [value]);
+  return (
+    <input
+      {...props}
+      value={text}
+      onFocus={(e) => {
+        editing.current = true;
+        props.onFocus?.(e);
+      }}
+      onChange={(e) => {
+        editing.current = true;
+        setText(e.target.value);
+      }}
+      onBlur={(e) => {
+        commit(text);
+        editing.current = false;
+        props.onBlur?.(e);
+      }}
+    />
   );
 }

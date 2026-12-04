@@ -5,7 +5,17 @@ import StarterKit from "@tiptap/starter-kit";
 import Mention from "@tiptap/extension-mention";
 import type { SuggestionKeyDownProps, SuggestionProps } from "@tiptap/suggestion";
 import DOMPurify from "dompurify";
-import { Bold, Heading1, Heading2, Heading3, Italic, Link2, List, ListOrdered } from "lucide-react";
+import {
+  Bold,
+  ExternalLink,
+  Heading1,
+  Heading2,
+  Heading3,
+  Italic,
+  Link2,
+  List,
+  ListOrdered,
+} from "lucide-react";
 import { useStore } from "@/store/useStore";
 import type { User } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -35,6 +45,13 @@ export function htmlToText(value: string) {
   const div = document.createElement("div");
   div.innerHTML = DOMPurify.sanitize(value);
   return (div.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/** opens a stored link in a new tab (only web and e-mail addresses) */
+export function openHref(href: string | undefined) {
+  if (!href) return;
+  const url = /^(https?:|mailto:)/i.test(href) ? href : `https://${href}`;
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 const isEmptyHtml = (html: string) => !html || html.replace(/<p><\/p>|<br\s*\/?>|\s/g, "") === "";
@@ -88,6 +105,9 @@ function Toolbar({ editor }: { editor: Editor }) {
     if (!url.trim() || url.trim() === "https://") c().extendMarkRange("link").unsetLink().run();
     else c().extendMarkRange("link").setLink({ href: url.trim() }).run();
   };
+  const href = editor.isActive("link")
+    ? (editor.getAttributes("link")["href"] as string | undefined)
+    : undefined;
   return (
     <div className="flex flex-wrap items-center gap-0.5 border-b border-line px-1.5 py-1">
       <Tool
@@ -144,6 +164,18 @@ function Toolbar({ editor }: { editor: Editor }) {
       >
         <ListOrdered className="h-3.5 w-3.5" />
       </Tool>
+      {href && (
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => openHref(href)}
+          className="ml-auto inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-md bg-brand/10 px-2 text-[12px] font-medium text-brand hover:bg-brand/20"
+          title={`Abrir ${href} em uma nova aba (ou Ctrl + clique no link)`}
+        >
+          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Abrir link</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -169,7 +201,9 @@ export function RichTextEditor({
   autoFocus,
   className,
   minHeight = 72,
+  maxHeight,
   editorRef,
+  onFiles,
 }: {
   value: string;
   onChange?: (html: string) => void;
@@ -182,13 +216,19 @@ export function RichTextEditor({
   autoFocus?: boolean;
   className?: string;
   minHeight?: number;
+  /** long texts scroll inside the field instead of growing past it (CSS length) */
+  maxHeight?: string;
   editorRef?: React.MutableRefObject<Editor | null>;
+  /** files dropped or pasted into the text (comments attach them) */
+  onFiles?: (files: File[]) => void;
 }) {
   const users = useStore((s) => s.users);
   const usersRef = useRef(users);
   usersRef.current = users;
   const submitRef = useRef(onSubmit);
   submitRef.current = onSubmit;
+  const filesRef = useRef(onFiles);
+  filesRef.current = onFiles;
   const [mention, setMention] = useState<MentionState | null>(null);
   const mentionRef = useRef<MentionState | null>(null);
   mentionRef.current = mention;
@@ -293,8 +333,30 @@ export function RichTextEditor({
       editorProps: {
         attributes: {
           class: "rich outline-none px-3 py-2.5 text-[13.5px] leading-relaxed",
-          style: `min-height:${minHeight}px`,
+          style: `min-height:${minHeight}px${maxHeight ? `;max-height:${maxHeight};overflow-y:auto` : ""}`,
           "data-placeholder": placeholder ?? "",
+        },
+        // Ctrl/Cmd + click opens a link while editing
+        handleClick: (_view, _pos, event) => {
+          const a = (event.target as HTMLElement | null)?.closest?.("a");
+          if (a && (event.ctrlKey || event.metaKey)) {
+            openHref(a.getAttribute("href") ?? undefined);
+            return true;
+          }
+          return false;
+        },
+        handleDrop: (_view, event) => {
+          const files = [...(event.dataTransfer?.files ?? [])];
+          if (!files.length || !filesRef.current) return false;
+          event.preventDefault();
+          filesRef.current(files);
+          return true;
+        },
+        handlePaste: (_view, event) => {
+          const files = [...(event.clipboardData?.files ?? [])];
+          if (!files.length || !filesRef.current) return false;
+          filesRef.current(files);
+          return true;
         },
         handleKeyDown: (_view, event) => {
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && submitRef.current) {

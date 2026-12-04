@@ -4,7 +4,7 @@ import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import type { Section } from "@/lib/types";
 import { Modal, Popover } from "@/components/common";
 import { TaskTable, type TaskGroup } from "@/components/TaskTable";
-import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
+import { applyFilters, useWorkedByTask, userFilterCount, type Filters } from "../ClientPage";
 import { childrenOf } from "@/lib/tasks";
 
 /** Asks where the section's tasks go before deleting it. */
@@ -92,7 +92,8 @@ export function ListView({ clientId, filters }: { clientId: string; filters: Fil
     (t) =>
       !t.parentId && (matched.has(t.id) || childrenOf(tasks, t.id).some((c) => matched.has(c.id))),
   );
-  const isFiltered = matched.size !== tasks.length;
+  // quick create only on the plain list (a new task is open, so it would vanish when filtered)
+  const isFiltered = userFilterCount(filters) > 0;
 
   const groups: TaskGroup[] = sections.map((sec) => ({
     id: sec.id,

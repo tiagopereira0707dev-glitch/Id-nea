@@ -80,22 +80,20 @@ export function AssigneePicker({ task, withName = true }: { task: Task; withName
     >
       {(close) => (
         <div className="w-56 p-1">
-          {users
-            .filter((x) => client?.memberIds.includes(x.id))
-            .map((x) => (
-              <button
-                key={x.id}
-                onClick={() => {
-                  updateTask(task.id, { assigneeId: x.id });
-                  close();
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover"
-              >
-                <Avatar user={x} size={22} />
-                {x.name}
-                {x.id === task.assigneeId && <Check className="ml-auto h-3.5 w-3.5 text-brand" />}
-              </button>
-            ))}
+          {users.map((x) => (
+            <button
+              key={x.id}
+              onClick={() => {
+                updateTask(task.id, { assigneeId: x.id });
+                close();
+              }}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-hover"
+            >
+              <Avatar user={x} size={22} />
+              {x.name}
+              {x.id === task.assigneeId && <Check className="ml-auto h-3.5 w-3.5 text-brand" />}
+            </button>
+          ))}
         </div>
       )}
     </Popover>

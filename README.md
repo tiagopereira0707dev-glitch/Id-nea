@@ -92,6 +92,7 @@ Com elas, exige login e usa o Supabase como fonte única de dados, com atualiza�
    - `20261202120000_history_loading.sql` — contador de comentários na tarefa, totais do histórico antigo (`archive_summary`) e índices para a carga por período.
    - `20261202130000_archive_summary_fast.sql` — `archive_summary` confere a permissão uma vez (antes rodava a RLS linha a linha: 18 s → 45 ms).
    - `20261202140000_rls_initplan.sql` — políticas RLS com `(select is_internal())`, `(select auth.uid())`… avaliados uma vez por consulta, como recomenda o Supabase (mesmas regras).
+   - `20261204120000_adjustments_dec4.sql` — excluir cliente (`client_usage`, `delete_client`, só administradores), comentários com editar/excluir pelo autor e fixar por qualquer pessoa da equipe (`pin_comment`), anexos ligados ao comentário (`attachments.comment_id`) e histórico mais completo da tarefa (datas, estimativa, seção, nome, responsável removido).
 3. **Authentication → URL Configuration**: Site URL = domínio de produção; em Redirect URLs incluir o domínio do Lovable e o da VPS.
 4. **Authentication → Providers → Email**: senha mínima 8 caracteres; ligar **Leaked password protection** (Authentication → Policies/Passwords, planos pagos). Confirmação de e-mail é opcional (convites já restringem o acesso).
    **SMTP próprio** (Authentication → Emails → SMTP Settings): o envio padrão do Supabase só entrega para membros da organização e tem limite baixo; para redefinição de senha e troca de e-mail chegarem a toda a equipe, configure um provedor (ex.: Resend, Brevo, SendGrid).

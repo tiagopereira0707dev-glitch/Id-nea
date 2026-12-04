@@ -96,6 +96,7 @@ export interface AttachmentRow {
   uploaded_by: string;
   created_at: string;
   guest_visible: boolean | null;
+  comment_id?: string | null;
 }
 export interface EntryRow {
   id: string;
@@ -122,6 +123,9 @@ export interface CommentRow {
   user_id: string;
   body: string;
   created_at: string;
+  edited_at?: string | null;
+  pinned_at?: string | null;
+  pinned_by?: string | null;
 }
 export interface ActivityRow {
   id: string;
@@ -301,6 +305,7 @@ export const toAttachment = (f: AttachmentRow): Attachment => ({
   uploadedBy: f.uploaded_by,
   createdAt: f.created_at,
   guestVisible: !!f.guest_visible,
+  commentId: f.comment_id ?? null,
 });
 
 export const toTask = (
@@ -362,6 +367,9 @@ export const toComment = (r: CommentRow): Comment => ({
   userId: r.user_id,
   text: r.body,
   createdAt: r.created_at,
+  editedAt: r.edited_at ?? null,
+  pinnedAt: r.pinned_at ?? null,
+  pinnedBy: r.pinned_by ?? null,
 });
 
 export const toActivity = (r: ActivityRow): Activity => ({
@@ -865,7 +873,40 @@ export const remote = {
         .insert({ id: c.id, task_id: c.taskId, user_id: c.userId, body: c.text }),
     ),
 
-  async uploadAttachment(taskId: string, file: File, id: string, userId: string) {
+  editComment: (id: string, body: string) =>
+    run(db().from("comments").update({ body }).eq("id", id)),
+  deleteComment: (id: string) => run(db().from("comments").delete().eq("id", id)),
+  pinComment: (id: string, pinned: boolean) => run(db().rpc("pin_comment", { target: id, pinned })),
+  async clientUsage(id: string) {
+    const { data, error } = await db().rpc("client_usage", { target: id });
+    if (error) throw error;
+    const r = ((data as unknown as Record<string, unknown>[] | null) ?? [])[0] ?? {};
+    return {
+      tasks: Number(r["tasks"] ?? 0),
+      comments: Number(r["comments"] ?? 0),
+      attachments: Number(r["attachments"] ?? 0),
+      entries: Number(r["entries"] ?? 0),
+      hours: Number(r["hours"] ?? 0),
+    };
+  },
+  async deleteClient(id: string) {
+    const { data, error } = await db().rpc("delete_client", { target: id });
+    if (error) throw error;
+    const paths = ((data as unknown as string[] | null) ?? []).filter(Boolean);
+    // files go after the rows; a leftover file is harmless, a missing one is not
+    for (let i = 0; i < paths.length; i += 100)
+      await db()
+        .storage.from("attachments")
+        .remove(paths.slice(i, i + 100));
+  },
+
+  async uploadAttachment(
+    taskId: string,
+    file: File,
+    id: string,
+    userId: string,
+    commentId: string | null = null,
+  ) {
     const path = `${taskId}/${id}-${file.name.replace(/[^\w.-]+/g, "_")}`;
     // without a charset, browsers show accents in .txt/.csv previews as garbage
     const type = file.type || "application/octet-stream";
@@ -873,14 +914,17 @@ export const remote = {
       /^text\/|json|xml|csv/.test(type) && !/charset=/i.test(type) ? `${type};charset=utf-8` : type;
     await run(db().storage.from("attachments").upload(path, file, { contentType }));
     await run(
-      db().from("attachments").insert({
-        id,
-        task_id: taskId,
-        name: file.name,
-        size: file.size,
-        path,
-        uploaded_by: userId,
-      }),
+      db()
+        .from("attachments")
+        .insert({
+          id,
+          task_id: taskId,
+          name: file.name,
+          size: file.size,
+          path,
+          uploaded_by: userId,
+          ...(commentId ? { comment_id: commentId } : {}),
+        }),
     );
     return path;
   },

@@ -29,7 +29,7 @@ import { FiltersBar } from "./FiltersBar";
 import { cn } from "@/lib/utils";
 import { Avatar, BrandLogo, Popover } from "@/components/common";
 import { TimerChip } from "./TimerBar";
-import { TaskDrawer } from "./TaskDrawer";
+import { TaskDrawer, useTaskLink } from "./TaskDrawer";
 import { NotificationBell, useTabCounter } from "./NotificationBell";
 import { TimerFlowDialogs } from "./TimerFlow";
 import { NewClientModal } from "./NewClientModal";
@@ -599,6 +599,7 @@ function SearchBox() {
 const SIDEBAR_KEY = "idonea-sidebar-collapsed";
 
 export function Layout() {
+  useTaskLink();
   const [mobileNav, setMobileNav] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
