@@ -691,7 +691,8 @@ export function TaskTable({
               cols={cols}
               template={template}
               worked={worked}
-              onMove={sort ? undefined : onMove}
+              onMove={onMove}
+              sorted={!!sort}
               selected={selected}
               onSelect={guest ? undefined : select}
               dragSet={dragSet}
@@ -713,7 +714,8 @@ export function TaskTable({
       {sort && onMove && (
         <p className="mt-1.5 text-[12px] text-ink-3">
           Ordenado por {sort.col === "name" ? "Nome" : COLUMN_DEFS[sort.col].label} (
-          {sort.dir === "asc" ? "crescente" : "decrescente"}). Para arrastar tarefas,{" "}
+          {sort.dir === "asc" ? "crescente" : "decrescente"}). Arrastar para outra seção continua
+          funcionando; para mudar a ordem dentro da seção,{" "}
           <button className="text-brand hover:underline" onClick={() => toggleSort(sort.col)}>
             {sort.dir === "asc" ? "inverta" : "remova"}
           </button>{" "}
@@ -725,6 +727,7 @@ export function TaskTable({
         onClear={clearSelection}
         groups={onMove ? groups.map((g) => ({ id: g.id, name: g.name })) : undefined}
         onMove={onMove}
+        movesSteps={!nestSteps}
       />
     </div>
   );
@@ -810,7 +813,9 @@ function Group({
   onSelect,
   dragSet,
   rendered,
+  sorted,
 }: {
+  sorted: boolean;
   selected: string[];
   onSelect: SelectFn | undefined;
   dragSet: (id: string) => string[];
@@ -879,8 +884,13 @@ function Group({
       const one = e.dataTransfer.getData("text/task");
       if (one) ids = [one];
     }
+    // a sorted list only takes tasks from other sections (their order comes from the sort)
+    if (sorted && ids.every((id) => group.tasks.some((t) => t.id === id))) {
+      setDropAt(undefined);
+      return;
+    }
     // dropping on one of the dragged rows: the set lands before the next row that stays
-    let before = dropRef.current ?? null;
+    let before = sorted ? null : (dropRef.current ?? null);
     if (before && ids.includes(before)) {
       const list = group.tasks.map((t) => t.id);
       before = list.slice(list.indexOf(before)).find((x) => !ids.includes(x)) ?? null;
@@ -970,7 +980,8 @@ function Group({
                     if (!onMove) return;
                     e.preventDefault();
                     e.stopPropagation();
-                    setDropAt(t.id);
+                    // sorted: the whole section is the target, shown by the line at its end
+                    setDropAt(sorted ? null : t.id);
                   }}
                 />
                 {expanded &&

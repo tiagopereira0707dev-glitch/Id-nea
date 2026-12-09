@@ -13,8 +13,11 @@ export function TaskSelectionBar({
   onClear,
   groups,
   onMove,
+  movesSteps = false,
 }: {
   ids: string[];
+  /** lists that show steps as their own rows (Minhas tarefas, views) move them too */
+  movesSteps?: boolean;
   onClear: () => void;
   /** where "Mover para" can send the tasks (the list's own groups) */
   groups?: { id: string; name: string }[] | undefined;
@@ -68,7 +71,10 @@ export function TaskSelectionBar({
                   <button
                     key={g.id}
                     onClick={() => {
-                      tasks.filter((t) => !t.parentId).forEach((t) => onMove(t.id, g.id, null));
+                      // in client lists a step travels with its delivery, so only deliveries move
+                      tasks
+                        .filter((t) => movesSteps || !t.parentId)
+                        .forEach((t) => onMove(t.id, g.id, null));
                       toast.success(`${label} movidas para ${g.name}.`);
                       close();
                     }}
