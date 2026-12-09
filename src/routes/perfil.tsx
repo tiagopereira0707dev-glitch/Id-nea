@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import Profile, { type ProfileTab } from "@/features/Profile";
 
-const TABS: ProfileTab[] = ["perfil", "notificacoes", "seguranca"];
+const TABS: ProfileTab[] = ["perfil", "notificacoes", "seguranca", "chatgpt"];
 
 export const Route = createFileRoute("/perfil")({
   head: () => ({ meta: [{ title: "Meu perfil · Idônea Workspace" }] }),

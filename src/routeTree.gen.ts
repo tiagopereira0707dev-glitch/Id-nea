@@ -19,6 +19,7 @@ import { Route as RelatoriosRouteImport } from './routes/relatorios'
 import { Route as ClientesIndexRouteImport } from './routes/clientes/index'
 import { Route as ClientesIdRouteImport } from './routes/clientes/$id'
 import { Route as VisoesIdRouteImport } from './routes/visoes/$id'
+import { Route as ApiGptSplatRouteImport } from './routes/api/gpt/$'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -70,6 +71,11 @@ const VisoesIdRoute = VisoesIdRouteImport.update({
   path: '/visoes/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGptSplatRoute = ApiGptSplatRouteImport.update({
+  id: '/api/gpt/$',
+  path: '/api/gpt/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -82,6 +88,7 @@ export interface FileRoutesByFullPath {
   '/clientes/$id': typeof ClientesIdRoute
   '/visoes/$id': typeof VisoesIdRoute
   '/clientes/': typeof ClientesIndexRoute
+  '/api/gpt/$': typeof ApiGptSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -94,6 +101,7 @@ export interface FileRoutesByTo {
   '/clientes/$id': typeof ClientesIdRoute
   '/visoes/$id': typeof VisoesIdRoute
   '/clientes': typeof ClientesIndexRoute
+  '/api/gpt/$': typeof ApiGptSplatRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/clientes/$id': typeof ClientesIdRoute
   '/visoes/$id': typeof VisoesIdRoute
   '/clientes/': typeof ClientesIndexRoute
+  '/api/gpt/$': typeof ApiGptSplatRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | '/clientes/$id'
     | '/visoes/$id'
     | '/clientes/'
+    | '/api/gpt/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/clientes/$id'
     | '/visoes/$id'
     | '/clientes'
+    | '/api/gpt/$'
   id:
     | '__root__'
     | '/'
@@ -145,6 +156,7 @@ export interface FileRouteTypes {
     | '/clientes/$id'
     | '/visoes/$id'
     | '/clientes/'
+    | '/api/gpt/$'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -158,6 +170,7 @@ export interface RootRouteChildren {
   ClientesIdRoute: typeof ClientesIdRoute
   VisoesIdRoute: typeof VisoesIdRoute
   ClientesIndexRoute: typeof ClientesIndexRoute
+  ApiGptSplatRoute: typeof ApiGptSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -232,6 +245,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VisoesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gpt/$': {
+      id: '/api/gpt/$'
+      path: '/api/gpt/$'
+      fullPath: '/api/gpt/$'
+      preLoaderRoute: typeof ApiGptSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -246,6 +266,7 @@ const rootRouteChildren: RootRouteChildren = {
   ClientesIdRoute: ClientesIdRoute,
   VisoesIdRoute: VisoesIdRoute,
   ClientesIndexRoute: ClientesIndexRoute,
+  ApiGptSplatRoute: ApiGptSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

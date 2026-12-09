@@ -19,8 +19,9 @@ import { isCloud, supabase } from "@/integrations/supabase/client";
 import { DEFAULT_PREFS, type NotificationPrefs } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { Avatar, Modal, PageHeader } from "@/components/common";
+import { ChatGptCard } from "./settings/ChatGpt";
 
-export type ProfileTab = "perfil" | "notificacoes" | "seguranca";
+export type ProfileTab = "perfil" | "notificacoes" | "seguranca" | "chatgpt";
 
 function Toggle({
   on,
@@ -365,8 +366,9 @@ export default function Profile({ tab }: { tab: ProfileTab }) {
     ["perfil", "Perfil"],
     ...(guest ? [] : ([["notificacoes", "Notificações"]] as [ProfileTab, string][])),
     ["seguranca", "Senha e sessões"],
+    ...(guest ? [] : ([["chatgpt", "ChatGPT"]] as [ProfileTab, string][])),
   ];
-  const current = guest && tab === "notificacoes" ? "perfil" : tab;
+  const current = guest && (tab === "notificacoes" || tab === "chatgpt") ? "perfil" : tab;
   return (
     <div className="mx-auto max-w-[820px] px-4 py-6 md:px-8 md:py-8">
       <PageHeader title="Meu perfil" subtitle="Suas informações, avisos e acesso" />
@@ -391,6 +393,7 @@ export default function Profile({ tab }: { tab: ProfileTab }) {
       {current === "perfil" && <ProfileCard />}
       {current === "notificacoes" && <NotificationsCard />}
       {current === "seguranca" && <SecurityCard />}
+      {current === "chatgpt" && <ChatGptCard />}
     </div>
   );
 }
