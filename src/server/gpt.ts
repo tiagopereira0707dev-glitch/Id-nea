@@ -85,7 +85,7 @@ async function authenticate(req: Request): Promise<Who> {
     { method: "POST", body: { hash } },
   );
   const row = rows[0];
-  if (!row) throw new ApiError(401, "Token revogado ou inválido. Gere um novo em Configurações.");
+  if (!row) throw new ApiError(401, "Token revogado ou inválido. Gere um novo em Meu perfil → ChatGPT.");
   return {
     userId: row.user_id,
     canWrite: row.can_write,
@@ -687,7 +687,7 @@ export async function handleGpt(req: Request, splat: string): Promise<Response> 
       if (!w.canWrite)
         throw new ApiError(
           403,
-          "Este token é somente leitura. Crie um com permissão de escrita em Configurações.",
+          "Este token é somente leitura. Crie um com permissão de escrita em Meu perfil → ChatGPT.",
         );
       const b = (await req.json().catch(() => null)) as Body | null;
       if (!b || typeof b !== "object") throw new ApiError(400, "Corpo JSON esperado.");
