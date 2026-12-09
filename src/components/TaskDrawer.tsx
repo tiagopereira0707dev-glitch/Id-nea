@@ -987,10 +987,12 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       >
         <Avatar user={me} size={30} />
         <div className="min-w-0 flex-1">
-          <PendingFiles
-            files={files}
-            onRemove={(i) => setFiles((f) => f.filter((_, k) => k !== i))}
-          />
+          <div className="max-h-24 overflow-y-auto">
+            <PendingFiles
+              files={files}
+              onRemove={(i) => setFiles((f) => f.filter((_, k) => k !== i))}
+            />
+          </div>
           {picker.input}
           <RichTextEditor
             value={comment}
@@ -1001,7 +1003,9 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             onSubmit={() => void sendComment()}
             editorRef={commentEditor}
             onFiles={addFiles}
-            maxHeight="35vh"
+            // grows with the text, then scrolls inside; on short screens it stays small enough
+            // for the task above and the "Enviar" button below to remain on screen
+            maxHeight="min(30dvh, 280px)"
           />
           <div className="flex items-center justify-between px-1 pt-1.5">
             <div className="flex items-center">

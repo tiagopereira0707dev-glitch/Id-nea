@@ -255,21 +255,18 @@ export function RichTextEditor({
               ],
               suggestion: {
                 char: "@",
-                items: ({ query }) =>
-                  usersRef.current
-                    .filter((u) =>
-                      u.name
-                        .normalize("NFD")
-                        .replace(/\p{Diacritic}/gu, "")
-                        .toLowerCase()
-                        .includes(
-                          query
-                            .normalize("NFD")
-                            .replace(/\p{Diacritic}/gu, "")
-                            .toLowerCase(),
-                        ),
-                    )
-                    .slice(0, 6),
+                // matches from the start of the first name: "@a" finds Alessandra, not "Bruno Jordão";
+                // typing on ("@alessandra b") narrows down by the full name
+                items: ({ query }) => {
+                  const plain = (v: string) =>
+                    v
+                      .normalize("NFD")
+                      .replace(/\p{Diacritic}/gu, "")
+                      .toLowerCase()
+                      .trim();
+                  const q = plain(query);
+                  return usersRef.current.filter((u) => plain(u.name).startsWith(q)).slice(0, 6);
+                },
                 render: () => ({
                   onStart: (p: SuggestionProps<User>) =>
                     setMention({

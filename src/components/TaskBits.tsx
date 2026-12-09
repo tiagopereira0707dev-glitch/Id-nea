@@ -1,4 +1,4 @@
-import { Check, MessageSquare, ListChecks, Link2 } from "lucide-react";
+import { Check, MessageSquare, ListChecks, Link2, X } from "lucide-react";
 import { useIsGuest, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { childrenOf, commentCount } from "@/lib/tasks";
@@ -94,6 +94,18 @@ export function AssigneePicker({ task, withName = true }: { task: Task; withName
               {x.id === task.assigneeId && <Check className="ml-auto h-3.5 w-3.5 text-brand" />}
             </button>
           ))}
+          {task.assigneeId && (
+            <button
+              onClick={() => {
+                updateTask(task.id, { assigneeId: null });
+                close();
+              }}
+              className="mt-1 flex w-full items-center gap-2 rounded-md border-t border-line px-2 py-1.5 text-[13px] text-ink-2 hover:bg-hover"
+            >
+              <X className="h-4 w-4" />
+              Sem responsável
+            </button>
+          )}
         </div>
       )}
     </Popover>

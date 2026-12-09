@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
@@ -101,6 +101,40 @@ export function applyFilters(tasks: Task[], f: Filters) {
   });
 }
 
+/**
+ * The filters of a client page, kept for the browser session: they stay as chosen
+ * (also after opening tasks, switching views or coming back to the client) until changed or cleared.
+ */
+function useClientFilters(clientId: string) {
+  const key = `idonea-client-filters:${clientId}`;
+  const read = (): Filters => {
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (raw) return { ...NO_FILTERS, ...(JSON.parse(raw) as Partial<Filters>) };
+    } catch {
+      /* ignore */
+    }
+    return NO_FILTERS;
+  };
+  const [state, setState] = useState(() => ({ key, filters: read() }));
+  // another client: its own filters
+  const current = state.key === key ? state.filters : read();
+  if (state.key !== key) setState({ key, filters: current });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(state.key, JSON.stringify(state.filters));
+    } catch {
+      /* private mode */
+    }
+  }, [state]);
+  const setFilters = (next: Filters | ((f: Filters) => Filters)) =>
+    setState((st) => ({
+      key: st.key,
+      filters: typeof next === "function" ? next(st.filters) : next,
+    }));
+  return [current, setFilters] as const;
+}
+
 export default function ClientPage({ id }: { id: string }) {
   const me = useMe();
   const guest = useIsGuest();
@@ -118,7 +152,7 @@ export default function ClientPage({ id }: { id: string }) {
   );
   // guests follow the list (read-only); board and calendar are for the team
   const view: View = guest ? "lista" : savedView;
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const [filters, setFilters] = useClientFilters(id);
 
   if (!client) return <Navigate to="/clientes" replace />;
   const tasks = allTasks.filter((t) => t.clientId === client.id);
@@ -441,24 +475,63 @@ function DonePeriod({
     <span className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-raised px-2 text-[12.5px] text-ink-2">
       <CalendarDays className="h-4 w-4 text-ink-3" />
       Concluídas de
-      <input
-        type="date"
-        value={from ?? ""}
-        max={to ?? undefined}
-        onChange={(e) => onChange(e.target.value || null, to)}
-        className="bg-transparent text-ink outline-none"
-        aria-label="Concluídas a partir de"
+      <DayInput
+        value={from}
+        max={to}
+        onChange={(v) => onChange(v, to)}
+        label="Concluídas a partir de"
       />
       até
-      <input
-        type="date"
-        value={to ?? ""}
-        min={from ?? undefined}
-        onChange={(e) => onChange(from, e.target.value || null)}
-        className="bg-transparent text-ink outline-none"
-        aria-label="Concluídas até"
-      />
+      <DayInput value={to} min={from} onChange={(v) => onChange(from, v)} label="Concluídas até" />
     </span>
+  );
+}
+
+/**
+ * A date field that only reports complete dates: while a date is being typed the field
+ * keeps what was typed instead of being cleared, and emptying it clears the filter.
+ */
+function DayInput({
+  value,
+  min,
+  max,
+  onChange,
+  label,
+}: {
+  value: string | null;
+  min?: string | null;
+  max?: string | null;
+  onChange: (v: string | null) => void;
+  label: string;
+}) {
+  const [text, setText] = useState(value ?? "");
+  // changed from outside (a chip removed, "Limpar filtros")
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setText(value ?? "");
+  }
+  return (
+    <input
+      type="date"
+      value={text}
+      min={min ?? undefined}
+      max={max ?? undefined}
+      onChange={(e) => {
+        const v = e.target.value;
+        setText(v);
+        // incomplete while typing: keep the filter as it is
+        if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v.slice(0, 4) >= "2000") {
+          setSeen(v);
+          onChange(v);
+        } else if (!v && !e.target.validity.badInput) {
+          setSeen(null);
+          onChange(null);
+        }
+      }}
+      className="bg-transparent text-ink outline-none"
+      aria-label={label}
+    />
   );
 }
 

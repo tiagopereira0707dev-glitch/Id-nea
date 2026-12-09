@@ -110,6 +110,7 @@ function sortTasks(
 }
 
 type SortCol = ColumnId | "name";
+type SelectFn = (id: string, e: { ctrl: boolean; shift: boolean; plain?: boolean }) => void;
 interface ColumnPrefs {
   order: ColumnId[];
   hidden: ColumnId[];
@@ -521,25 +522,50 @@ export function TaskTable({
         sort?.col !== col ? { col, dir: "asc" } : sort.dir === "asc" ? { col, dir: "desc" } : null,
     });
 
-  // selection: Ctrl/Cmd + click picks tasks one by one, Shift + click a range
+  // selection, as in Asana: a click selects the row (and opens the task),
+  // Ctrl/Cmd + click adds or removes tasks one by one, Shift + click a range
   const [selected, setSelected] = useState<string[]>([]);
+  // a plain click selects one row without showing the batch bar
+  const [single, setSingle] = useState(false);
   const anchor = useRef<string | null>(null);
   const rendered = useRef(new Map<string, string[]>());
   const clearSelection = useCallback(() => setSelected([]), []);
-  const select = useCallback((id: string, e: { ctrl: boolean; shift: boolean }) => {
-    if (e.shift && anchor.current) {
-      const flat = [...rendered.current.values()].flat();
-      const a = flat.indexOf(anchor.current);
-      const b = flat.indexOf(id);
-      if (a >= 0 && b >= 0) {
-        const range = flat.slice(Math.min(a, b), Math.max(a, b) + 1);
-        setSelected((cur) => (e.ctrl ? [...new Set([...cur, ...range])] : range));
+  const select = useCallback(
+    (id: string, e: { ctrl: boolean; shift: boolean; plain?: boolean }) => {
+      if (e.plain) {
+        anchor.current = id;
+        setSingle(true);
+        setSelected([id]);
         return;
       }
-    }
-    anchor.current = id;
-    setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
-  }, []);
+      setSingle(false);
+      if (e.shift && anchor.current) {
+        const flat = [...rendered.current.values()].flat();
+        const a = flat.indexOf(anchor.current);
+        const b = flat.indexOf(id);
+        if (a >= 0 && b >= 0) {
+          const range = flat.slice(Math.min(a, b), Math.max(a, b) + 1);
+          setSelected((cur) => (e.ctrl ? [...new Set([...cur, ...range])] : range));
+          return;
+        }
+      }
+      anchor.current = id;
+      setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+    },
+    [],
+  );
+  const allTasks = useStore((s) => s.tasks);
+  /** what a drag starting on this row carries: the whole selection (in screen order) or just the row */
+  const dragSet = useCallback(
+    (id: string) => {
+      if (selected.length < 2 || !selected.includes(id)) return [id];
+      const nested = (x: string) => nestSteps && !!allTasks.find((t) => t.id === x)?.parentId;
+      return [...rendered.current.values()]
+        .flat()
+        .filter((x) => selected.includes(x) && !nested(x));
+    },
+    [selected, nestSteps, allTasks],
+  );
   // tasks that left the list (filters, deleted) leave the selection too
   useEffect(() => {
     const visible = new Set(groups.flatMap((g) => g.tasks.map((t) => t.id)));
@@ -668,6 +694,7 @@ export function TaskTable({
               onMove={sort ? undefined : onMove}
               selected={selected}
               onSelect={guest ? undefined : select}
+              dragSet={dragSet}
               rendered={rendered.current}
               onAddTask={onAddTask}
               menu={groupMenu?.(g, i)}
@@ -694,7 +721,7 @@ export function TaskTable({
         </p>
       )}
       <TaskSelectionBar
-        ids={selected}
+        ids={single ? [] : selected}
         onClear={clearSelection}
         groups={onMove ? groups.map((g) => ({ id: g.id, name: g.name })) : undefined}
         onMove={onMove}
@@ -781,10 +808,12 @@ function Group({
   totalTitle,
   selected,
   onSelect,
+  dragSet,
   rendered,
 }: {
   selected: string[];
-  onSelect: ((id: string, e: { ctrl: boolean; shift: boolean }) => void) | undefined;
+  onSelect: SelectFn | undefined;
+  dragSet: (id: string) => string[];
   rendered: Map<string, string[]>;
   group: TaskGroup;
   index: number;
@@ -840,8 +869,24 @@ function Group({
   const drop = (e: React.DragEvent) => {
     if (!onMove) return;
     e.preventDefault();
-    const id = e.dataTransfer.getData("text/task");
-    if (id) onMove(id, group.id, dropRef.current ?? null);
+    let ids: string[] = [];
+    try {
+      ids = JSON.parse(e.dataTransfer.getData("text/tasks") || "[]") as string[];
+    } catch {
+      /* not ours */
+    }
+    if (!ids.length) {
+      const one = e.dataTransfer.getData("text/task");
+      if (one) ids = [one];
+    }
+    // dropping on one of the dragged rows: the set lands before the next row that stays
+    let before = dropRef.current ?? null;
+    if (before && ids.includes(before)) {
+      const list = group.tasks.map((t) => t.id);
+      before = list.slice(list.indexOf(before)).find((x) => !ids.includes(x)) ?? null;
+    }
+    // each one goes in front of the same row, so the set keeps its order
+    ids.forEach((id) => onMove(id, group.id, before));
     setDropAt(undefined);
   };
 
@@ -917,6 +962,7 @@ function Group({
                     })
                   }
                   draggable={!!onMove}
+                  dragSet={dragSet}
                   selected={selected.includes(t.id)}
                   onSelect={onSelect}
                   dropBefore={dropAt === t.id}
@@ -939,6 +985,7 @@ function Group({
                       selected={selected.includes(st.id)}
                       onSelect={onSelect}
                       draggable={false}
+                      dragSet={dragSet}
                       dropBefore={false}
                       onDragOver={() => {}}
                     />
@@ -1040,9 +1087,11 @@ function Row({
   isStep = false,
   selected = false,
   onSelect,
+  dragSet,
 }: {
   selected?: boolean;
-  onSelect?: ((id: string, e: { ctrl: boolean; shift: boolean }) => void) | undefined;
+  onSelect?: SelectFn | undefined;
+  dragSet: (id: string) => string[];
   task: Task;
   cols: ColumnId[];
   template: string;
@@ -1071,11 +1120,39 @@ function Row({
         window.getSelection()?.removeAllRanges();
         onSelect(task.id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
       }}
-      onMouseDown={(e) => e.shiftKey && onSelect && e.preventDefault()}
+      onMouseDown={(e) => {
+        if (e.shiftKey && onSelect) e.preventDefault();
+        // click and hold anywhere on the row drags it, except inside a field being typed in
+        const field = (e.target as HTMLElement).closest(
+          "input, textarea, select, [contenteditable='true']",
+        );
+        if (rowRef.current) rowRef.current.draggable = draggable && !field;
+      }}
+      onDragStart={(e) => {
+        // links inside the row (client name) start their own drag; it bubbles here and moves the row
+        if (!draggable) return;
+        const ids = dragSet(task.id);
+        e.dataTransfer.setData("text/task", task.id);
+        e.dataTransfer.setData("text/tasks", JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = "move";
+        if (ids.length > 1) {
+          // a small "3 tarefas" badge follows the pointer
+          const ghost = document.createElement("div");
+          ghost.textContent = `${ids.length} tarefas`;
+          ghost.style.cssText =
+            "position:fixed;top:-100px;left:0;padding:6px 12px;border-radius:8px;background:rgb(var(--brand-strong, var(--brand)));color:#fff;font:600 13px system-ui";
+          document.body.appendChild(ghost);
+          e.dataTransfer.setDragImage(ghost, 10, 10);
+          setTimeout(() => ghost.remove(), 0);
+        } else {
+          e.dataTransfer.setDragImage(e.currentTarget, 20, 20);
+        }
+      }}
       onClick={() => {
         // selecting text to copy does not open the task
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed && rowRef.current?.contains(sel.anchorNode)) return;
+        onSelect?.(task.id, { ctrl: false, shift: false, plain: true });
         openTask(task.id);
       }}
       aria-selected={selected || undefined}
@@ -1093,14 +1170,8 @@ function Row({
           <CornerDownRight className="ml-6 h-3.5 w-3.5 shrink-0 text-ink-3" />
         ) : (
           <span
-            draggable={draggable}
-            onDragStart={(e) => {
-              e.dataTransfer.setData("text/task", task.id);
-              e.dataTransfer.effectAllowed = "move";
-              if (rowRef.current) e.dataTransfer.setDragImage(rowRef.current, 20, 20);
-            }}
             onClick={(e) => draggable && e.stopPropagation()}
-            title={draggable ? "Arraste para mudar a posição" : undefined}
+            title={draggable ? "Clique e segure a linha para arrastar" : undefined}
             className={cn("shrink-0", draggable && "cursor-grab active:cursor-grabbing")}
           >
             <GripVertical

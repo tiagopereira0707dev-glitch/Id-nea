@@ -384,6 +384,14 @@ export const useStore = create<State>()(
         if (!rule || !anchor) return;
         const s = get();
         const next = nextOccurrence(rule, anchor, holidaySet(s.holidays));
+        // the next occurrence starts over as "Pendente" (not the first status of the list,
+        // and never the status the finished one had)
+        const open = [...s.statuses].filter((x) => !x.done).sort((a, b) => a.order - b.order);
+        const fresh =
+          open.find((x) => x.name.trim().toLowerCase() === "pendente")?.id ??
+          open[0]?.id ??
+          s.statuses[0]?.id ??
+          "";
         // the deadline keeps its distance from the work date
         const shift = (d: string | null) => {
           if (!d) return null;
@@ -404,6 +412,7 @@ export const useStore = create<State>()(
           estimateHours: task.estimateHours,
           description: task.description,
           tagIds: task.tagIds,
+          statusId: fresh,
           recurrence: rule,
           seriesId: task.seriesId ?? task.id,
           order: task.order + 0.001,
@@ -417,6 +426,7 @@ export const useStore = create<State>()(
               sectionId: step.sectionId,
               parentId: id,
               name: step.name,
+              statusId: fresh,
               assigneeId: step.assigneeId,
               estimateHours: step.estimateHours,
               description: step.description,

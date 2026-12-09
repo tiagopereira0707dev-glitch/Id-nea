@@ -147,52 +147,58 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
       </div>
 
-      {!guest && (
-        <nav className="px-3 space-y-0.5">
-          {nav.map(({ to, label, icon: Icon, end }) => (
-            <Link key={to} to={to} className={linkCls(isActive(to, end))} onClick={onNavigate}>
-              <Icon className="h-[18px] w-[18px]" />
-              {label}
+      {/* menu, favorites and clients scroll together, so every item is reachable on small screens */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3">
+        {!guest && (
+          <nav className="px-3 space-y-0.5">
+            {nav.map(({ to, label, icon: Icon, end }) => (
+              <Link key={to} to={to} className={linkCls(isActive(to, end))} onClick={onNavigate}>
+                <Icon className="h-[18px] w-[18px]" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+        )}
+
+        {!guest && <Favorites onNavigate={onNavigate} isActive={isActive} />}
+
+        <div className={cn("flex items-center justify-between px-5", guest ? "mt-2" : "mt-6")}>
+          <span className="label">{guest ? "Acompanhamento" : "Clientes"}</span>
+          {me.role === "admin" && (
+            <button
+              className="icon-btn h-6 w-6"
+              onClick={() => setNewOpen(true)}
+              aria-label="Novo cliente"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <div className="mt-1.5 space-y-0.5 px-3">
+          {clients.map((c) => (
+            <Link
+              key={c.id}
+              to="/clientes/$id"
+              params={{ id: c.id }}
+              onClick={onNavigate}
+              className={cn(
+                "flex h-8 items-center gap-2.5 rounded-lg px-3 text-[13px] transition-colors",
+                isActive(`/clientes/${c.id}`)
+                  ? "bg-hover font-medium text-ink"
+                  : "text-ink-2 hover:bg-hover hover:text-ink",
+              )}
+            >
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+                style={{ background: c.color }}
+              />
+              <span className="truncate">{c.name}</span>
             </Link>
           ))}
-        </nav>
-      )}
-
-      {!guest && <Favorites onNavigate={onNavigate} isActive={isActive} />}
-
-      <div className={cn("flex items-center justify-between px-5", guest ? "mt-2" : "mt-6")}>
-        <span className="label">{guest ? "Acompanhamento" : "Clientes"}</span>
-        {me.role === "admin" && (
-          <button
-            className="icon-btn h-6 w-6"
-            onClick={() => setNewOpen(true)}
-            aria-label="Novo cliente"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-        )}
-      </div>
-      <div className="mt-1.5 flex-1 space-y-0.5 overflow-y-auto px-3 pb-3">
-        {clients.map((c) => (
-          <Link
-            key={c.id}
-            to="/clientes/$id"
-            params={{ id: c.id }}
-            onClick={onNavigate}
-            className={cn(
-              "flex h-8 items-center gap-2.5 rounded-lg px-3 text-[13px] transition-colors",
-              isActive(`/clientes/${c.id}`)
-                ? "bg-hover font-medium text-ink"
-                : "text-ink-2 hover:bg-hover hover:text-ink",
-            )}
-          >
-            <span className="h-2.5 w-2.5 shrink-0 rounded-[4px]" style={{ background: c.color }} />
-            <span className="truncate">{c.name}</span>
-          </Link>
-        ))}
+        </div>
       </div>
 
-      <div className="border-t border-line p-3 space-y-0.5">
+      <div className="shrink-0 border-t border-line p-3 space-y-0.5">
         {me.role === "admin" && (
           <Link
             to="/configuracoes"
@@ -623,7 +629,13 @@ export function Layout() {
   const me = useMe();
   const guest = useIsGuest();
   useTabCounter();
-  useEffect(() => useStore.getState().openTask(null), [pathname]);
+  // going to another page closes the task; the first page keeps a task opened from a link (?tarefa=)
+  const firstPath = useRef(pathname);
+  useEffect(() => {
+    if (firstPath.current === pathname) return;
+    firstPath.current = "";
+    useStore.getState().openTask(null);
+  }, [pathname]);
   // unsent comments older than 1 h become a single reminder in the bell
   useEffect(() => {
     const remind = () => useStore.getState().remindDrafts();

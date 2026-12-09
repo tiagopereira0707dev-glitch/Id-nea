@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowDownUp, Layers, Save, Search, Share2, Trash2 } from "lucide-react";
 import { useMe, useStore } from "@/store/useStore";
@@ -43,6 +43,8 @@ export default function SavedViewPage({ id }: { id: string }) {
     );
     return groupTasks(list, draft.groupBy, ctx);
   }, [draft, s.tasks, s.clients, s.users, s.statuses, view?.manualOrder]); // eslint-disable-line react-hooks/exhaustive-deps
+  // several tasks dragged together are moved one after the other before the list re-renders
+  const lastOrder = useRef<{ groups: typeof groups; flat: string[] } | null>(null);
 
   if (!view || !draft) {
     return (
@@ -73,13 +75,19 @@ export default function SavedViewPage({ id }: { id: string }) {
       ? (taskId: string, groupId: string, beforeId: string | null) => {
           const group = groups.find((g) => g.id === groupId);
           if (!group?.tasks.some((t) => t.id === taskId)) return; // other groups are defined by the task's fields
-          const flat = groups.flatMap((g) => g.tasks.map((t) => t.id)).filter((x) => x !== taskId);
-          const groupIds = group.tasks.map((t) => t.id).filter((x) => x !== taskId);
+          const base =
+            lastOrder.current?.groups === groups
+              ? lastOrder.current.flat
+              : groups.flatMap((g) => g.tasks.map((t) => t.id));
+          const inGroup = new Set(group.tasks.map((t) => t.id));
+          const flat = base.filter((x) => x !== taskId);
+          const groupIds = flat.filter((x) => inGroup.has(x));
           const anchor = beforeId && beforeId !== taskId ? beforeId : null;
           const at = anchor
             ? flat.indexOf(anchor)
             : flat.indexOf(groupIds[groupIds.length - 1] ?? "") + 1;
           flat.splice(at < 0 ? flat.length : at, 0, taskId);
+          lastOrder.current = { groups, flat };
           s.setViewOrder(view.id, flat);
         }
       : undefined;
