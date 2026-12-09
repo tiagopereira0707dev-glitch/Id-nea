@@ -35,7 +35,7 @@ import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
 import type { Task } from "@/lib/types";
 import { Avatar, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
-import { HoursInput } from "./HoursInput";
+import { AddEstimate, HoursInput } from "./HoursInput";
 import { requestStart, requestStop } from "./TimerFlow";
 import { RichTextEditor, RichTextView } from "./RichText";
 import type { Editor } from "@tiptap/react";
@@ -681,11 +681,18 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
               />
             </Field>
             <Field label="Estimativa" icon={<Clock3 className="h-3.5 w-3.5" />}>
-              <HoursInput
-                value={task.estimateHours}
-                onChange={(v) => up({ estimateHours: v })}
-                className="input h-8 w-28 text-left"
-              />
+              <div className="flex items-center gap-2">
+                <HoursInput
+                  value={task.estimateHours}
+                  onChange={(v) => up({ estimateHours: v })}
+                  className="input h-8 w-28 text-left"
+                  title="Corrigir a estimativa (substitui o valor)"
+                />
+                <AddEstimate
+                  current={task.estimateHours}
+                  onAdd={(extra, note) => s.addEstimate(id, extra, note)}
+                />
+              </div>
             </Field>
             <Field label="Etiquetas" icon={<TagIcon className="h-3.5 w-3.5" />}>
               <div className="w-full max-w-[320px]">

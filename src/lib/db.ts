@@ -877,6 +877,8 @@ export const remote = {
     run(db().from("comments").update({ body }).eq("id", id)),
   deleteComment: (id: string) => run(db().from("comments").delete().eq("id", id)),
   pinComment: (id: string, pinned: boolean) => run(db().rpc("pin_comment", { target: id, pinned })),
+  addEstimate: (id: string, extra: number, note: string) =>
+    run(db().rpc("add_estimate", { target: id, extra, note: note || null })),
   async clientUsage(id: string) {
     const { data, error } = await db().rpc("client_usage", { target: id });
     if (error) throw error;

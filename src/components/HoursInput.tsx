@@ -9,10 +9,12 @@ export function HoursInput({
   value,
   onChange,
   className,
+  title = "Clique para informar horas e minutos",
 }: {
   value: number;
   onChange: (v: number) => void;
   className?: string;
+  title?: string;
 }) {
   const total = Math.round(value * 60);
   const [draft, setDraft] = useState<{ h: string; m: string } | null>(null);
@@ -48,7 +50,7 @@ export function HoursInput({
           !total && "text-ink-3",
         )}
         aria-label="Horas estimadas"
-        title="Clique para informar horas e minutos"
+        title={title}
       >
         {total ? fmtHM(value) : "—"}
       </button>
@@ -78,6 +80,120 @@ export function HoursInput({
             className={field}
           />
           <span className="pr-1 text-ink-3">min</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * "Acrescentar estimativa": adds time for a new stage (review, change…) on top of what
+ * was already estimated. Editing the value itself stays a correction.
+ */
+export function AddEstimate({
+  current,
+  onAdd,
+}: {
+  current: number;
+  onAdd: (extra: number, note: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [h, setH] = useState("0");
+  const [m, setM] = useState("");
+  const [note, setNote] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const mins = Number(h.replace(/\D/g, "") || 0) * 60 + Number(m.replace(/\D/g, "") || 0);
+
+  const show = () => {
+    setH("0");
+    setM("");
+    setNote("");
+    setOpen(true);
+    requestAnimationFrame(() => box.current?.querySelectorAll("input")[1]?.focus());
+  };
+  const save = () => {
+    if (mins > 0) onAdd(mins / 60, note.trim());
+    setOpen(false);
+  };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter") save();
+    if (e.key === "Escape") setOpen(false);
+  };
+  const field =
+    "w-10 rounded-md border border-line bg-surface px-1 py-0.5 text-right tnum outline-none focus:border-brand";
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={show}
+        className="chip text-ink-3 hover:bg-hover hover:text-ink"
+        title="Somar o tempo de uma nova etapa (revisão, alteração) à estimativa atual"
+      >
+        + Acrescentar
+      </button>
+      {open && (
+        <div
+          ref={box}
+          className="absolute left-0 top-full z-30 mt-1 w-64 space-y-2 rounded-lg border border-line bg-raised p-2.5 text-[13px] shadow-lg"
+          onBlur={(e) => !box.current?.contains(e.relatedTarget as Node | null) && setOpen(false)}
+        >
+          <div className="flex items-center gap-1">
+            <input
+              inputMode="numeric"
+              aria-label="Horas a acrescentar"
+              value={h}
+              onChange={(e) => setH(e.target.value)}
+              onKeyDown={keys}
+              onFocus={(e) => e.target.select()}
+              className={field}
+            />
+            <span className="text-ink-3">h</span>
+            <input
+              inputMode="numeric"
+              aria-label="Minutos a acrescentar"
+              value={m}
+              onChange={(e) => setM(e.target.value)}
+              onKeyDown={keys}
+              onFocus={(e) => e.target.select()}
+              className={field}
+            />
+            <span className="text-ink-3">min</span>
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {["Revisão", "Alteração"].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setNote(note === r ? "" : r)}
+                className={cn("chip", note === r ? "bg-brand text-white" : "hover:bg-hover")}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+          <input
+            aria-label="Motivo"
+            placeholder="Motivo (opcional)"
+            value={note}
+            maxLength={60}
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={keys}
+            className="input h-7 w-full"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] text-ink-3 tnum">
+              {mins > 0 ? `Total passa a ${fmtHM(current + mins / 60)}` : "Informe o tempo"}
+            </span>
+            <button
+              type="button"
+              onClick={save}
+              disabled={mins <= 0}
+              className="btn-primary h-7 px-2.5 text-[12px] disabled:opacity-50"
+            >
+              Acrescentar
+            </button>
+          </div>
         </div>
       )}
     </div>

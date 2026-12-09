@@ -37,7 +37,7 @@ import {
   type Snapshot,
 } from "@/lib/db";
 import { isCloud } from "@/integrations/supabase/client";
-import { canEditEntry, uid } from "@/lib/utils";
+import { canEditEntry, fmtHM, uid } from "@/lib/utils";
 import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
 import { holidaySet, nationalHolidays, nextOccurrence } from "@/lib/recurrence";
 
@@ -145,6 +145,8 @@ interface State {
   }) => string;
   addSubtask: (parentId: string, name: string) => string;
   updateTask: (id: string, patch: Partial<Task>) => void;
+  /** Adds time to the estimate (review, change…), keeping what was already estimated. */
+  addEstimate: (id: string, extra: number, note?: string) => void;
   deleteTask: (id: string) => void;
   moveTask: (id: string, sectionId: string, beforeId: string | null) => void;
   /** resolves false when the comment could not be published (the text stays in the editor) */
@@ -768,6 +770,19 @@ export const useStore = create<State>()(
           }
           push(() => remote.updateTask(id, patch));
           if (recurring) spawnNext({ ...before, ...input });
+        },
+        addEstimate: (id, extra, note = "") => {
+          const before = get().tasks.find((t) => t.id === id);
+          if (!before || !(extra > 0)) return;
+          const total = before.estimateHours + extra;
+          set((s) => ({
+            tasks: s.tasks.map((t) => (t.id === id ? { ...t, estimateHours: total } : t)),
+          }));
+          log(
+            id,
+            `acrescentou ${fmtHM(extra)} à estimativa${note.trim() ? ` (${note.trim()})` : ""}: total ${fmtHM(total)}`,
+          );
+          push(() => remote.addEstimate(id, extra, note.trim()));
         },
         deleteTask: (id) => {
           // deleting a delivery deletes its steps (the database cascades the same way)
