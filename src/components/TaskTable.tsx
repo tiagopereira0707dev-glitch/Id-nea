@@ -1131,13 +1131,19 @@ function Row({
         window.getSelection()?.removeAllRanges();
         onSelect(task.id, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
       }}
+      // click and hold anywhere on the row drags it, except on the task name (pressing and
+      // moving there selects the text to copy) and inside a field being typed in.
+      // Set while the pointer moves over the row, before the press: Safari ignores a row
+      // that only becomes draggable during the mousedown itself.
+      onPointerOver={(e) => {
+        const field = (e.target as HTMLElement).closest(
+          "input, textarea, select, [contenteditable='true'], [data-selectable]",
+        );
+        const want = draggable && !field;
+        if (rowRef.current && rowRef.current.draggable !== want) rowRef.current.draggable = want;
+      }}
       onMouseDown={(e) => {
         if (e.shiftKey && onSelect) e.preventDefault();
-        // click and hold anywhere on the row drags it, except inside a field being typed in
-        const field = (e.target as HTMLElement).closest(
-          "input, textarea, select, [contenteditable='true']",
-        );
-        if (rowRef.current) rowRef.current.draggable = draggable && !field;
       }}
       onDragStart={(e) => {
         // links inside the row (client name) start their own drag; it bubbles here and moves the row
@@ -1182,7 +1188,7 @@ function Row({
         ) : (
           <span
             onClick={(e) => draggable && e.stopPropagation()}
-            title={draggable ? "Clique e segure a linha para arrastar" : undefined}
+            title={draggable ? "Clique e segure a linha (fora do nome) para arrastar" : undefined}
             className={cn("shrink-0", draggable && "cursor-grab active:cursor-grabbing")}
           >
             <GripVertical
@@ -1209,7 +1215,12 @@ function Row({
           </button>
         )}
         <DoneToggle task={task} />
-        <span className={cn("truncate", done && "text-ink-3 line-through")}>{task.name}</span>
+        <span
+          data-selectable=""
+          className={cn("truncate select-text", done && "text-ink-3 line-through")}
+        >
+          {task.name}
+        </span>
         {!isStep && <ParentLabel task={task} />}
         {task.urgent && <UrgentTag small />}
         <TaskMeta task={task} />

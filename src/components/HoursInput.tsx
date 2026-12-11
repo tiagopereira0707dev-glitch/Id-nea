@@ -26,8 +26,13 @@ export function HoursInput({
   };
   const commit = () => {
     if (!draft) return;
-    const h = Number(draft.h.replace(/\D/g, "") || 0);
-    const m = Number(draft.m.replace(/\D/g, "") || 0);
+    // only whole non-negative numbers; anything else ("-5", "1,5") keeps the current value
+    if (!/^\s*\d*\s*$/.test(draft.h) || !/^\s*\d*\s*$/.test(draft.m)) {
+      setDraft(null);
+      return;
+    }
+    const h = Number(draft.h.trim() || 0);
+    const m = Number(draft.m.trim() || 0);
     const mins = h * 60 + m;
     if (mins !== total) onChange(mins / 60);
     setDraft(null);
@@ -102,7 +107,9 @@ export function AddEstimate({
   const [m, setM] = useState("");
   const [note, setNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
-  const mins = Number(h.replace(/\D/g, "") || 0) * 60 + Number(m.replace(/\D/g, "") || 0);
+  // only whole positive numbers: "-5" is refused, never read as 5 (lowering is "corrigir")
+  const bad = !/^\s*\d*\s*$/.test(h) || !/^\s*\d*\s*$/.test(m);
+  const mins = bad ? 0 : Number(h.trim() || 0) * 60 + Number(m.trim() || 0);
 
   const show = () => {
     setH("0");
@@ -112,7 +119,8 @@ export function AddEstimate({
     requestAnimationFrame(() => box.current?.querySelectorAll("input")[1]?.focus());
   };
   const save = () => {
-    if (mins > 0) onAdd(mins / 60, note.trim());
+    if (bad || mins <= 0) return;
+    onAdd(mins / 60, note.trim());
     setOpen(false);
   };
   const keys = (e: React.KeyboardEvent) => {
@@ -182,8 +190,12 @@ export function AddEstimate({
             className="input h-7 w-full"
           />
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[12px] text-ink-3 tnum">
-              {mins > 0 ? `Total passa a ${fmtHM(current + mins / 60)}` : "Informe o tempo"}
+            <span className={cn("text-[12px] tnum", bad ? "text-danger" : "text-ink-3")}>
+              {bad
+                ? "Use só números positivos. Para diminuir, clique no valor e corrija."
+                : mins > 0
+                  ? `Total passa a ${fmtHM(current + mins / 60)}`
+                  : "Informe o tempo"}
             </span>
             <button
               type="button"

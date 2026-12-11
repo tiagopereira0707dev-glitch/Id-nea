@@ -170,7 +170,7 @@ function Toolbar({ editor }: { editor: Editor }) {
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => openHref(href)}
           className="ml-auto inline-flex h-7 max-w-[260px] items-center gap-1.5 rounded-md bg-brand/10 px-2 text-[12px] font-medium text-brand hover:bg-brand/20"
-          title={`Abrir ${href} em uma nova aba (ou Ctrl + clique no link)`}
+          title={`Abrir ${href} em uma nova aba (ou clique no próprio link)`}
         >
           <ExternalLink className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">Abrir link</span>
@@ -333,10 +333,11 @@ export function RichTextEditor({
           style: `min-height:${minHeight}px${maxHeight ? `;max-height:${maxHeight};overflow-y:auto` : ""}`,
           "data-placeholder": placeholder ?? "",
         },
-        // Ctrl/Cmd + click opens a link while editing
-        handleClick: (_view, _pos, event) => {
+        // a click on a link opens it (in a new tab); to edit its text, select it or use the
+        // keyboard. Dragging across it still selects text, since that is not a click.
+        handleClick: (view, _pos, event) => {
           const a = (event.target as HTMLElement | null)?.closest?.("a");
-          if (a && (event.ctrlKey || event.metaKey)) {
+          if (a && view.state.selection.empty && event.button === 0 && !event.shiftKey) {
             openHref(a.getAttribute("href") ?? undefined);
             return true;
           }
