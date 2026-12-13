@@ -447,10 +447,13 @@ export function RichTextView({ html, className }: { html: string; className?: st
     }
     return DOMPurify.sanitize(source, { ADD_ATTR: ["target", "data-type", "data-id"] });
   }, [html, users]);
+  // the panel re-renders every second (timer clock); a new { __html } object makes React rewrite
+  // the text, which drops any selection the person is making to copy. Same text, same object.
+  const inner = useMemo(() => ({ __html: safe }), [safe]);
   return (
     <div
       className={cn("rich text-[13.5px] leading-relaxed", className)}
-      dangerouslySetInnerHTML={{ __html: safe }}
+      dangerouslySetInnerHTML={inner}
     />
   );
 }
