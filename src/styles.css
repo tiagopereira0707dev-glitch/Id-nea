@@ -219,6 +219,10 @@
 .rich p {
   @apply my-1;
 }
+/* a blank line typed in the editor (or sent by the ChatGPT integration) stays visible */
+.rich p:empty::before {
+  content: "\00a0";
+}
 .rich ul {
   @apply my-1.5 list-disc pl-5;
 }

@@ -24,6 +24,7 @@ import {
   ArrowDown,
   MessageCircle,
   Paperclip,
+  ArrowRightLeft,
 } from "lucide-react";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -32,7 +33,7 @@ import { cn, entryHours, entrySeconds, fmtClock, fmtHM, isOverdue } from "@/lib/
 import { commentCount, rollup, taskPath } from "@/lib/tasks";
 import { ensureDoneTasks, ensureTaskDetails, useArchivedHours, useEnsure } from "@/lib/sync";
 import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
-import type { Task } from "@/lib/types";
+import type { Client, Task } from "@/lib/types";
 import { Avatar, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { AddEstimate, HoursInput } from "./HoursInput";
@@ -43,6 +44,7 @@ import { Attachments } from "./Attachments";
 import { Conversation, PendingFiles, useFilePicker } from "./TaskConversation";
 import { TaskTagsCell } from "./TaskTable";
 import { DateField } from "./DatePicker";
+import { SearchList, norm } from "./TimerBar";
 
 /** the address that opens a task directly (after login, when needed) */
 export const taskLink = (id: string) => `${window.location.origin}/?tarefa=${id}`;
@@ -559,6 +561,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 {client.name}
               </Link>
             )}
+            {!parent && <TransferClient task={task} />}
             <span>/</span>
             {parent ? (
               <button
@@ -1156,5 +1159,58 @@ function StepRow({
         </button>
       </span>
     </div>
+  );
+}
+
+/** sends a delivery (and its steps, comments, history and hours) to another client */
+function TransferClient({ task }: { task: Task }) {
+  const clients = useStore((s) => s.clients);
+  const steps = useStore((s) => s.tasks.filter((t) => t.parentId === task.id).length);
+  const moveTaskToClient = useStore((s) => s.moveTaskToClient);
+  const others = clients
+    .filter((c) => !c.archived && c.id !== task.clientId)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return (
+    <Popover
+      trigger={
+        <button
+          className="icon-btn h-6 w-6"
+          aria-label="Transferir para outro cliente"
+          title="Transferir para outro cliente"
+        >
+          <ArrowRightLeft className="h-3.5 w-3.5" />
+        </button>
+      }
+    >
+      {(close) => (
+        <SearchList<Client>
+          items={others}
+          placeholder="Transferir para o cliente…"
+          filter={(x, q) => norm(x.name).includes(q)}
+          empty="Nenhum cliente encontrado."
+          onPick={(x) => {
+            close();
+            const what = steps
+              ? `as ${steps} etapa${steps > 1 ? "s" : ""}, os comentários, o histórico e as horas vão junto`
+              : "os comentários, o histórico e as horas vão junto";
+            if (
+              confirm(
+                `Transferir "${task.name}" para ${x.name}? A tarefa continua a mesma; ${what}.`,
+              )
+            )
+              moveTaskToClient(task.id, x.id);
+          }}
+          render={(x) => (
+            <>
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-[4px]"
+                style={{ background: x.color }}
+              />
+              <span className="flex-1 truncate">{x.name}</span>
+            </>
+          )}
+        />
+      )}
+    </Popover>
   );
 }

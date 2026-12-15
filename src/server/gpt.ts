@@ -5,6 +5,7 @@
 // security, history, authorship and notifications are exactly the ones the app gets.
 // Only the operations below exist: no deletes, no SQL, no admin key outside this server.
 import { createHash, createHmac } from "node:crypto";
+import { htmlToText, textToHtml } from "@/lib/plainText";
 import { holidaySet, nextOccurrence, todayISO } from "@/lib/recurrence";
 import type { Recurrence } from "@/lib/types";
 
@@ -85,7 +86,8 @@ async function authenticate(req: Request): Promise<Who> {
     { method: "POST", body: { hash } },
   );
   const row = rows[0];
-  if (!row) throw new ApiError(401, "Token revogado ou inválido. Gere um novo em Meu perfil → ChatGPT.");
+  if (!row)
+    throw new ApiError(401, "Token revogado ou inválido. Gere um novo em Meu perfil → ChatGPT.");
   return {
     userId: row.user_id,
     canWrite: row.can_write,
@@ -99,33 +101,6 @@ const isUuid = (v: unknown): v is string =>
   typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const plain = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-const htmlToText = (h: string) =>
-  (h ?? "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h\d)>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-const textToHtml = (t: string) =>
-  t
-    .trim()
-    .split(/\n{2,}/)
-    .map(
-      (p) =>
-        `<p>${p
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/\n/g, "<br>")}</p>`,
-    )
-    .join("");
 const hm = (hours: number) => {
   const m = Math.round(hours * 60);
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
@@ -619,7 +594,34 @@ async function updateTask(w: Who, id: string, b: Body) {
       400,
       "Use estimateHours (corrigir) ou addEstimate (acrescentar), não os dois.",
     );
-  if (!Object.keys(p).length && !add) throw new ApiError(400, "Nada para alterar.");
+  // another client: same task (comments, history, steps and hours go along)
+  let move: { client: string; section: string | null } | null = null;
+  if (b["client"] !== undefined) {
+    if (before.parent_id)
+      throw new ApiError(
+        400,
+        "Esta é uma etapa: transfira a tarefa principal, e as etapas vão junto.",
+      );
+    const to = pick(
+      L.clients.filter((c) => !c.archived),
+      b["client"],
+      "cliente",
+    );
+    let section: string | null = null;
+    if (b["section"] !== undefined && b["section"] !== null) {
+      const sections = await rest<{ id: string; name: string }[]>(
+        w.jwt,
+        `sections?select=id,name&client_id=eq.${to.id}&order=position`,
+      );
+      section = pick(sections, b["section"], "seção").id;
+    }
+    if (to.id !== before.client_id) move = { client: to.id, section };
+  }
+  if (!Object.keys(p).length && !add && !move)
+    throw new ApiError(
+      400,
+      b["client"] !== undefined ? "A tarefa já é desse cliente." : "Nada para alterar.",
+    );
 
   const isDone = (sid: string) => !!L.statuses.find((s) => s.id === sid)?.is_done;
   const completing =
@@ -636,6 +638,13 @@ async function updateTask(w: Who, id: string, b: Body) {
       prefer: "return=representation",
     });
     if (!row) throw new ApiError(403, "Sem permissão para alterar esta tarefa.");
+  }
+  if (move) {
+    await rest(w.jwt, "rpc/move_task_to_client", {
+      method: "POST",
+      body: { target: id, new_client: move.client, new_section: move.section },
+    });
+    [row] = await rest<TaskRow[]>(w.jwt, `tasks?select=${TASK_COLS}&id=eq.${id}`);
   }
   if (add) {
     await rest(w.jwt, "rpc/add_estimate", {
@@ -741,7 +750,9 @@ export function openapi() {
     dueTime: s("Hora do prazo HH:MM"),
     urgent: s("Urgente", "boolean"),
     tema: s("Tema"),
-    description: s("Descrição em texto simples"),
+    description: s(
+      "Descrição. Formatação aceita: uma linha por parágrafo, linha em branco para separar blocos, **negrito**, *itálico*, listas com '- ', títulos com '# ', '## ' ou '### ' e links [texto](https://...). Não envie HTML. Ao alterar, envie o texto completo (substitui a descrição).",
+    ),
   };
   return {
     openapi: "3.1.0",
@@ -844,6 +855,12 @@ export function openapi() {
                   type: "object",
                   properties: {
                     ...taskFields,
+                    client: s(
+                      "Transfere a tarefa principal para outro cliente (nome ou id). A tarefa continua a mesma: etapas, comentários, histórico e horas vão junto.",
+                    ),
+                    section: s(
+                      "Com client: nome ou id da seção no novo cliente (padrão: a primeira)",
+                    ),
                     assignee: s('Nome, e-mail ou id; "me"; null remove o responsável', "string", {
                       nullable: true,
                     }),
@@ -878,7 +895,15 @@ export function openapi() {
             required: true,
             content: {
               "application/json": {
-                schema: { type: "object", required: ["text"], properties: { text: s("Texto") } },
+                schema: {
+                  type: "object",
+                  required: ["text"],
+                  properties: {
+                    text: s(
+                      "Texto. Aceita a mesma formatação da descrição (**negrito**, listas, linhas em branco).",
+                    ),
+                  },
+                },
               },
             },
           },

@@ -26,7 +26,7 @@ export const norm = (s: string) =>
     .replace(/\p{Diacritic}/gu, "")
     .toLowerCase();
 
-function SearchList<T>({
+export function SearchList<T>({
   items,
   placeholder,
   filter,

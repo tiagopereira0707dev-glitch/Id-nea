@@ -321,6 +321,9 @@ export function RichTextEditor({
   onChangeRef.current = onChange;
   const onBlurRef = useRef(onBlur);
   onBlurRef.current = onBlur;
+  // only what the person typed is saved on blur: an editor that was never edited (or showed
+  // an outdated text) must not write over the stored description
+  const edited = useRef(false);
   const editor = useEditor(
     {
       extensions,
@@ -365,11 +368,14 @@ export function RichTextEditor({
         },
       },
       onUpdate: ({ editor: e }) => {
+        edited.current = true;
         const html = isEmptyHtml(e.getHTML()) ? "" : e.getHTML();
         lastValue.current = html;
         onChangeRef.current?.(html);
       },
       onBlur: ({ editor: e }) => {
+        if (!edited.current) return;
+        edited.current = false;
         const html = e.getHTML();
         onBlurRef.current?.(isEmptyHtml(html) ? "" : html);
       },
@@ -380,11 +386,18 @@ export function RichTextEditor({
   // Sync only when the stored value really changes from outside (another person's edit, a
   // reset after sending a comment). Typing never round-trips through here, so nothing the
   // user is writing gets overwritten.
+  // An editor that shows nothing while a text is stored (created before the text arrived) is
+  // filled in as soon as it exists.
   useEffect(() => {
-    if (!editor || value === lastValue.current) return;
-    lastValue.current = value;
+    if (!editor) return;
     const current = isEmptyHtml(editor.getHTML()) ? "" : editor.getHTML();
-    if (toHtml(value) !== current) editor.commands.setContent(toHtml(value), { emitUpdate: false });
+    const blankButStored = !current && !!value && !edited.current;
+    if (value === lastValue.current && !blankButStored) return;
+    lastValue.current = value;
+    if (toHtml(value) !== current) {
+      editor.commands.setContent(toHtml(value), { emitUpdate: false });
+      edited.current = false;
+    }
   }, [value, editor]);
   useEffect(() => {
     if (editorRef) editorRef.current = editor;

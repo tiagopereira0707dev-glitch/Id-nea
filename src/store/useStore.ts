@@ -147,6 +147,8 @@ interface State {
   updateTask: (id: string, patch: Partial<Task>) => void;
   /** Adds time to the estimate (review, change…), keeping what was already estimated. */
   addEstimate: (id: string, extra: number, note?: string) => void;
+  /** transfers a delivery (with its steps and hours) to another client */
+  moveTaskToClient: (id: string, clientId: string) => void;
   deleteTask: (id: string) => void;
   moveTask: (id: string, sectionId: string, beforeId: string | null) => void;
   /** resolves false when the comment could not be published (the text stays in the editor) */
@@ -783,6 +785,40 @@ export const useStore = create<State>()(
             `acrescentou ${fmtHM(extra)} à estimativa${note.trim() ? ` (${note.trim()})` : ""}: total ${fmtHM(total)}`,
           );
           push(() => remote.addEstimate(id, extra, note.trim()));
+        },
+        moveTaskToClient: (id, clientId) => {
+          const s = get();
+          const task = s.tasks.find((t) => t.id === id);
+          if (!task || task.parentId || task.clientId === clientId) return;
+          const from = s.clients.find((c) => c.id === task.clientId)?.name ?? "—";
+          const to = s.clients.find((c) => c.id === clientId)?.name ?? "—";
+          // the database picks the same first section; it creates one when the client has none
+          const section = s.sections
+            .filter((x) => x.clientId === clientId)
+            .sort((a, b) => a.order - b.order)[0];
+          const ids = new Set(
+            s.tasks.filter((t) => t.id === id || t.parentId === id).map((t) => t.id),
+          );
+          const last = s.tasks
+            .filter((t) => section && t.sectionId === section.id && !t.parentId)
+            .reduce((m, t) => Math.max(m, t.order), -1);
+          set((st) => ({
+            tasks: st.tasks.map((t) =>
+              ids.has(t.id)
+                ? {
+                    ...t,
+                    clientId,
+                    sectionId: section?.id ?? t.sectionId,
+                    order: t.id === id ? last + 1 : t.order,
+                  }
+                : t,
+            ),
+            entries: st.entries.map((e) =>
+              e.taskId && ids.has(e.taskId) ? { ...e, clientId } : e,
+            ),
+          }));
+          log(id, `transferiu do cliente ${from} para ${to}`);
+          push(() => remote.moveTaskToClient(id, clientId, section?.id ?? null));
         },
         deleteTask: (id) => {
           // deleting a delivery deletes its steps (the database cascades the same way)

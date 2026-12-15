@@ -879,6 +879,15 @@ export const remote = {
   pinComment: (id: string, pinned: boolean) => run(db().rpc("pin_comment", { target: id, pinned })),
   addEstimate: (id: string, extra: number, note: string) =>
     run(db().rpc("add_estimate", { target: id, extra, note: note || null })),
+  /** the task, its steps and their hours go to another client (same task, same history) */
+  moveTaskToClient: (id: string, clientId: string, sectionId: string | null) =>
+    run(
+      db().rpc("move_task_to_client", {
+        target: id,
+        new_client: clientId,
+        new_section: sectionId,
+      }),
+    ),
   async clientUsage(id: string) {
     const { data, error } = await db().rpc("client_usage", { target: id });
     if (error) throw error;
