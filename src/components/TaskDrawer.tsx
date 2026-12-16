@@ -25,6 +25,7 @@ import {
   MessageCircle,
   Paperclip,
   ArrowRightLeft,
+  Copy,
 } from "lucide-react";
 import { format, formatDistanceToNow, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -32,9 +33,9 @@ import { useIsGuest, useMe, useRunning, useStore } from "@/store/useStore";
 import { cn, entryHours, entrySeconds, fmtClock, fmtHM, isOverdue } from "@/lib/utils";
 import { commentCount, rollup, taskPath } from "@/lib/tasks";
 import { ensureDoneTasks, ensureTaskDetails, useArchivedHours, useEnsure } from "@/lib/sync";
-import { AssigneePicker, DoneToggle, useTaskDone } from "./TaskBits";
+import { AssigneePicker, changeStatus, DoneToggle, useTaskDone } from "./TaskBits";
 import type { Client, Task } from "@/lib/types";
-import { Avatar, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
+import { Avatar, Modal, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { AddEstimate, HoursInput } from "./HoursInput";
 import { requestStart, requestStop } from "./TimerFlow";
@@ -299,6 +300,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
     "tudo",
   );
   const [showAll, setShowAll] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
   const addFiles = (list: File[]) => setFiles((cur) => [...cur, ...list]);
   const picker = useFilePicker(addFiles);
@@ -474,7 +476,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
           </button>
         ) : (
           <button
-            onClick={() => up({ statusId: s.statuses.find((x) => x.done)?.id ?? task.statusId })}
+            onClick={() => changeStatus(id, s.statuses.find((x) => x.done)?.id ?? task.statusId)}
             className="btn-outline h-8 text-[12.5px]"
           >
             <Check className="h-3.5 w-3.5" />
@@ -530,6 +532,15 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
         >
           <Link2 className="h-4 w-4" />
         </button>
+        <button
+          className="icon-btn"
+          onClick={() => setDuplicating(true)}
+          aria-label="Duplicar tarefa"
+          title="Duplicar tarefa"
+        >
+          <Copy className="h-4 w-4" />
+        </button>
+        {duplicating && <DuplicateModal task={task} onClose={() => setDuplicating(false)} />}
         {me.role === "admin" && (
           <button
             className="icon-btn"
@@ -596,7 +607,7 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
           <div className="space-y-1.5">
             <Field label="Status">
-              <StatusSelect value={task.statusId} onChange={(v) => up({ statusId: v })} />
+              <StatusSelect value={task.statusId} onChange={(v) => changeStatus(id, v)} />
             </Field>
             <Field label="Responsável">
               <Popover
@@ -1212,5 +1223,114 @@ function TransferClient({ task }: { task: Task }) {
         />
       )}
     </Popover>
+  );
+}
+
+/** "Duplicar tarefa": shows what is copied before creating the copy */
+function DuplicateModal({ task, onClose }: { task: Task; onClose: () => void }) {
+  const stepCount = useStore((s) => s.tasks.filter((t) => t.parentId === task.id).length);
+  const assignee = useStore((s) => s.people.find((u) => u.id === task.assigneeId));
+  const duplicateTask = useStore((s) => s.duplicateTask);
+  const openTask = useStore((s) => s.openTask);
+  const [name, setName] = useState(`${task.name} (cópia)`);
+  const [steps, setSteps] = useState(false);
+  const [withAssignee, setWithAssignee] = useState(false);
+  const [dates, setDates] = useState(false);
+  const hasDates = !!(task.workDate || task.dueDate);
+  const fmt = (d: string | null) => (d ? format(parseISO(d), "dd/MM") : null);
+  const when = [
+    fmt(task.workDate) && `trabalho ${fmt(task.workDate)}`,
+    fmt(task.dueDate) && `prazo ${fmt(task.dueDate)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const option = (
+    on: boolean,
+    set: (v: boolean) => void,
+    label: string,
+    hint: string,
+    disabled = false,
+  ) => (
+    <label
+      className={cn(
+        "flex items-start gap-2.5 rounded-lg px-2 py-1.5",
+        disabled ? "opacity-50" : "cursor-pointer hover:bg-hover",
+      )}
+    >
+      <input
+        type="checkbox"
+        checked={on}
+        disabled={disabled}
+        onChange={(e) => set(e.target.checked)}
+        className="mt-0.5 h-4 w-4 accent-[rgb(var(--brand))]"
+      />
+      <span>
+        <span className="block text-[13.5px]">{label}</span>
+        <span className="block text-[12px] text-ink-3">{hint}</span>
+      </span>
+    </label>
+  );
+  const run = () => {
+    const id = duplicateTask(task.id, { name, steps, assignee: withAssignee, dates });
+    onClose();
+    if (id) {
+      toast.success("Tarefa duplicada.");
+      openTask(id);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title="Duplicar tarefa" width={480}>
+      <div className="space-y-4">
+        <label className="block space-y-1.5">
+          <span className="label">Nome da cópia</span>
+          <input
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && run()}
+            className="input"
+          />
+        </label>
+        <div>
+          <div className="label mb-1.5">Sempre copiados</div>
+          <p className="px-2 text-[13px] text-ink-2">
+            Título, descrição, etiquetas e estimativa de horas
+          </p>
+        </div>
+        <div>
+          <div className="label mb-1">Copiar também</div>
+          {!task.parentId &&
+            option(
+              steps,
+              setSteps,
+              `Subtarefas${stepCount ? ` (${stepCount})` : ""}`,
+              stepCount
+                ? "Criadas como novas etapas da cópia, com status Pendente"
+                : "Esta tarefa não tem subtarefas",
+              !stepCount,
+            )}
+          {option(
+            withAssignee,
+            setWithAssignee,
+            "Responsável",
+            assignee ? assignee.name : "Sem responsável",
+            !task.assigneeId,
+          )}
+          {option(dates, setDates, "Datas", hasDates ? when : "Sem datas", !hasDates)}
+        </div>
+        <p className="text-[12px] text-ink-3">
+          A cópia começa como Pendente. Recorrência, comentários, histórico e registros de horas
+          ficam na tarefa original.
+        </p>
+        <div className="flex justify-end gap-2">
+          <button className="btn-ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button className="btn-primary" onClick={run} disabled={!name.trim()}>
+            Duplicar
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }

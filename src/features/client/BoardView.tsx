@@ -4,7 +4,13 @@ import { useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { cn, dayLabel, fmtHM } from "@/lib/utils";
 import { Segmented, UrgentTag } from "@/components/common";
-import { AssigneePicker, TaskMeta, WorkDate, useTaskDone } from "@/components/TaskBits";
+import {
+  AssigneePicker,
+  changeStatus,
+  TaskMeta,
+  WorkDate,
+  useTaskDone,
+} from "@/components/TaskBits";
 import { EstimateBar } from "@/components/EstimateBar";
 import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
 import { taskById } from "@/lib/tasks";
@@ -111,7 +117,7 @@ export function BoardView({ clientId, filters }: { clientId: string; filters: Fi
     const id = e.dataTransfer.getData("text/task");
     setOver(null);
     if (!id) return;
-    if (groupBy === "status") s.updateTask(id, { statusId: colId });
+    if (groupBy === "status") changeStatus(id, colId);
     else s.moveTask(id, colId, null);
   };
 

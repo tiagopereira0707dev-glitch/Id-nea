@@ -371,7 +371,7 @@ async function hoursReport(w: Who, q: URLSearchParams) {
   const from = date(q.get("from") ?? todayISO(), "from")!;
   const to = date(q.get("to") ?? from, "to")!;
   const f = [
-    "select=user_id,description,task_id,client_id,started_at,ended_at",
+    "select=id,user_id,description,task_id,client_id,tag_ids,started_at,ended_at",
     `started_at=gte.${from}T00:00:00-03:00`,
     `started_at=lte.${to}T23:59:59-03:00`,
     "order=started_at",
@@ -384,8 +384,12 @@ async function hoursReport(w: Who, q: URLSearchParams) {
     if (!isUuid(tk)) throw new ApiError(400, "task: id inválido.");
     f.push(`task_id=eq.${tk}`);
   }
+  const tags = await rest<{ id: string; name: string }[]>(w.jwt, "tags?select=id,name&order=name");
+  if (q.get("tag")) f.push(`tag_ids=cs.{${pick(tags, q.get("tag"), "etiqueta").id}}`);
   const rows = await rest<
     {
+      id: string;
+      tag_ids: string[] | null;
       user_id: string;
       description: string;
       task_id: string | null;
@@ -396,11 +400,13 @@ async function hoursReport(w: Who, q: URLSearchParams) {
   >(w.jwt, `time_entries?${f.join("&")}`);
   const taskIds = [...new Set(rows.map((r) => r.task_id).filter(isUuid))];
   const names = taskIds.length
-    ? await rest<{ id: string; name: string }[]>(
+    ? await rest<{ id: string; name: string; parent_id: string | null }[]>(
         w.jwt,
-        `tasks?select=id,name&id=in.(${taskIds.join(",")})`,
+        `tasks?select=id,name,parent_id&id=in.(${taskIds.join(",")})`,
       )
     : [];
+  const tagsOf = (r: (typeof rows)[number]) =>
+    (r.tag_ids ?? []).map((id) => ({ id, name: tags.find((t) => t.id === id)?.name ?? "—" }));
   const dur = (r: (typeof rows)[number]) =>
     Math.max(
       0,
@@ -421,10 +427,25 @@ async function hoursReport(w: Who, q: URLSearchParams) {
     total: hm(rows.reduce((a, r) => a + dur(r), 0)),
     byPerson: sum(person),
     byClient: sum(client),
+    // an entry with two labels counts for both, so these totals can add up to more than `total`
+    byTag: (() => {
+      const m = new Map<string, number>();
+      rows.forEach((r) => {
+        const list = tagsOf(r);
+        (list.length ? list.map((t) => t.name) : ["Sem etiqueta"]).forEach((n) =>
+          m.set(n, (m.get(n) ?? 0) + dur(r)),
+        );
+      });
+      return [...m].sort((a, b) => b[1] - a[1]).map(([name, h]) => ({ name, total: hm(h) }));
+    })(),
     entries: rows.slice(0, 300).map((r) => ({
+      id: r.id,
       person: person(r),
       client: client(r),
+      taskId: r.task_id,
       task: names.find((n) => n.id === r.task_id)?.name ?? null,
+      parentTaskId: names.find((n) => n.id === r.task_id)?.parent_id ?? null,
+      tags: tagsOf(r),
       description: r.description,
       start: r.started_at,
       end: r.ended_at,
@@ -627,9 +648,37 @@ async function updateTask(w: Who, id: string, b: Body) {
   const completing =
     typeof p["status_id"] === "string" && isDone(p["status_id"]) && !isDone(before.status_id);
   const recurring = completing && !!before.recurrence && !!(before.work_date || before.due_date);
+  // completing a delivery with open steps: they are completed together, once confirmed
+  const openSteps =
+    completing && !before.parent_id
+      ? (
+          await rest<{ id: string; name: string; status_id: string }[]>(
+            w.jwt,
+            `tasks?select=id,name,status_id&parent_id=eq.${id}`,
+          )
+        ).filter((x) => !isDone(x.status_id))
+      : [];
+  if (openSteps.length && b["completeSteps"] !== true)
+    throw new ApiError(
+      409,
+      `A tarefa tem ${openSteps.length} subtarefa(s) aberta(s): ${openSteps
+        .slice(0, 10)
+        .map((x) => x.name)
+        .join(
+          ", ",
+        )}. Confirme com o usuário e envie completeSteps: true para concluir todas juntas (timers ativos nelas são encerrados e salvos).`,
+    );
   // the rule moves to the new occurrence, as in the app
   if (recurring) p["recurrence"] = null;
 
+  if (openSteps.length) {
+    const ids = [id, ...openSteps.map((x) => x.id)];
+    await rest(w.jwt, "rpc/stop_task_timers", { method: "POST", body: { task_ids: ids } });
+    await rest(w.jwt, `tasks?id=in.(${openSteps.map((x) => x.id).join(",")})`, {
+      method: "PATCH",
+      body: { status_id: p["status_id"] },
+    });
+  }
   let row: TaskRow | undefined = before;
   if (Object.keys(p).length) {
     [row] = await rest<TaskRow[]>(w.jwt, `tasks?id=eq.${id}&select=${TASK_COLS}`, {
@@ -855,6 +904,10 @@ export function openapi() {
                   type: "object",
                   properties: {
                     ...taskFields,
+                    completeSteps: s(
+                      "Ao concluir uma tarefa principal com subtarefas abertas: true conclui todas juntas (só depois de o usuário confirmar)",
+                      "boolean",
+                    ),
                     client: s(
                       "Transfere a tarefa principal para outro cliente (nome ou id). A tarefa continua a mesma: etapas, comentários, histórico e horas vão junto.",
                     ),
@@ -913,13 +966,15 @@ export function openapi() {
       "/hours": {
         get: {
           operationId: "consultarHoras",
-          summary: "Horas registradas no período, com totais por pessoa e por cliente",
+          summary:
+            "Horas registradas no período, com totais por pessoa, cliente e etiqueta. Cada lançamento traz a etiqueta (id e nome), o id da tarefa e, se for etapa, o id da tarefa principal.",
           parameters: [
             qp("from", "Início AAAA-MM-DD (padrão: hoje)"),
             qp("to", "Fim AAAA-MM-DD (padrão: igual ao início)"),
             qp("person", 'Nome, e-mail ou id; "me"'),
             qp("client", "Nome ou id do cliente"),
             qp("task", "Id da tarefa"),
+            qp("tag", "Nome ou id da etiqueta do timer (ex.: Criação, Revisão)"),
           ],
           responses: ok,
         },

@@ -5,9 +5,42 @@ import { childrenOf, commentCount } from "@/lib/tasks";
 import { cn, dateTimeLabel, dayLabel, isOverdue } from "@/lib/utils";
 import { Avatar, Popover } from "@/components/common";
 
+/**
+ * Every status change made by a person goes through here: completing a delivery that still has
+ * open steps asks first, then completes them together (and stops timers running on them).
+ * Returns false when the person cancels.
+ */
+export function changeStatus(taskId: string, statusId: string) {
+  const s = useStore.getState();
+  const task = s.tasks.find((t) => t.id === taskId);
+  if (!task) return false;
+  const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+  const completing = doneIds.has(statusId) && !doneIds.has(task.statusId);
+  const open = task.parentId
+    ? []
+    : s.tasks.filter((t) => t.parentId === taskId && !doneIds.has(t.statusId));
+  if (!completing || !open.length) {
+    s.updateTask(taskId, { statusId });
+    return true;
+  }
+  const timers = s.entries.filter(
+    (e) => !e.end && !!e.taskId && (e.taskId === taskId || open.some((t) => t.id === e.taskId)),
+  ).length;
+  const n = open.length;
+  const ok = confirm(
+    `"${task.name}" tem ${n} subtarefa${n > 1 ? "s abertas" : " aberta"}. ` +
+      `Ao concluir, ${n > 1 ? `as ${n} serão concluídas` : "ela será concluída"} junto` +
+      (timers
+        ? ` e ${timers > 1 ? `os ${timers} timers ativos serão encerrados e salvos` : "o timer ativo será encerrado e salvo"}`
+        : "") +
+      ". O histórico é mantido. Concluir?",
+  );
+  if (ok) s.completeWithSteps(taskId, statusId);
+  return ok;
+}
+
 export function DoneToggle({ task, size = 18 }: { task: Task; size?: number }) {
   const statuses = useStore((s) => s.statuses);
-  const updateTask = useStore((s) => s.updateTask);
   const done = statuses.find((x) => x.id === task.statusId)?.done;
   const doneId = statuses.find((x) => x.done)?.id;
   const firstId = [...statuses].sort((a, b) => a.order - b.order)[0]?.id;
@@ -17,7 +50,7 @@ export function DoneToggle({ task, size = 18 }: { task: Task; size?: number }) {
       disabled={guest}
       onClick={(e) => {
         e.stopPropagation();
-        updateTask(task.id, { statusId: (done ? firstId : doneId) ?? task.statusId });
+        changeStatus(task.id, (done ? firstId : doneId) ?? task.statusId);
       }}
       className={cn(
         "grid shrink-0 place-items-center rounded-full border transition-colors",

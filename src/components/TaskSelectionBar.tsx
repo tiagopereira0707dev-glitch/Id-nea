@@ -38,7 +38,36 @@ export function TaskSelectionBar({
 
   if (!n) return null;
   const apply = (patch: Parameters<typeof s.updateTask>[1], msg: string) => {
-    tasks.forEach((t) => s.updateTask(t.id, patch));
+    // completing deliveries that still have open steps (not selected too) asks once
+    const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+    const chosen = new Set(tasks.map((t) => t.id));
+    const withOpen =
+      patch.statusId && doneIds.has(patch.statusId)
+        ? tasks.filter(
+            (t) =>
+              !t.parentId &&
+              !doneIds.has(t.statusId) &&
+              s.tasks.some(
+                (x) => x.parentId === t.id && !chosen.has(x.id) && !doneIds.has(x.statusId),
+              ),
+          )
+        : [];
+    if (withOpen.length) {
+      const open = s.tasks.filter(
+        (x) => withOpen.some((t) => t.id === x.parentId) && !doneIds.has(x.statusId),
+      ).length;
+      if (
+        !confirm(
+          `${withOpen.length === 1 ? "Uma das tarefas tem" : `${withOpen.length} tarefas têm`} ` +
+            `${open} subtarefa${open > 1 ? "s abertas" : " aberta"}. Ao concluir, elas serão concluídas junto ` +
+            "e timers ativos nelas serão encerrados e salvos. Concluir?",
+        )
+      )
+        return;
+    }
+    tasks.forEach((t) =>
+      withOpen.includes(t) ? s.completeWithSteps(t.id, patch.statusId!) : s.updateTask(t.id, patch),
+    );
     toast.success(`${label}: ${msg}`);
   };
   const steps = tasks.filter((t) => !t.parentId && s.tasks.some((x) => x.parentId === t.id));

@@ -131,6 +131,15 @@ interface State {
 
   // tasks
   addTask: (t: Partial<Task> & Pick<Task, "clientId" | "sectionId" | "name">) => string;
+  /**
+   * Independent copy next to the original: name, description, tags and estimate always;
+   * steps, assignee and dates when chosen. Starts "Pendente"; recurrence, comments, history
+   * and hours stay with the original. Returns the new id.
+   */
+  duplicateTask: (
+    id: string,
+    opts: { name: string; steps: boolean; assignee: boolean; dates: boolean },
+  ) => string;
   /** quick-create field: resolves false when the task could not be saved */
   quickAddTask: (
     t: Partial<Task> & Pick<Task, "clientId" | "sectionId" | "name">,
@@ -147,6 +156,8 @@ interface State {
   updateTask: (id: string, patch: Partial<Task>) => void;
   /** Adds time to the estimate (review, change…), keeping what was already estimated. */
   addEstimate: (id: string, extra: number, note?: string) => void;
+  /** completes a delivery with its open steps, stopping (and saving) timers running on them */
+  completeWithSteps: (id: string, statusId: string) => void;
   /** transfers a delivery (with its steps and hours) to another client */
   moveTaskToClient: (id: string, clientId: string) => void;
   deleteTask: (id: string) => void;
@@ -649,6 +660,44 @@ export const useStore = create<State>()(
           lastAdd = push(() => remote.addTask(task));
           return task.id;
         },
+        duplicateTask: (id, opts) => {
+          const s = get();
+          const src = s.tasks.find((t) => t.id === id);
+          if (!src) return "";
+          const copy = (t: Task, extra: Partial<Task>) => ({
+            clientId: t.clientId,
+            sectionId: t.sectionId,
+            name: t.name,
+            description: t.description,
+            tagIds: [...t.tagIds],
+            estimateHours: t.estimateHours,
+            ...(opts.assignee ? { assigneeId: t.assigneeId } : {}),
+            ...(opts.dates
+              ? {
+                  workDate: t.workDate,
+                  workTime: t.workTime ?? null,
+                  dueDate: t.dueDate,
+                  dueTime: t.dueTime ?? null,
+                }
+              : {}),
+            ...extra,
+          });
+          const newId = get().addTask(
+            copy(src, {
+              name: opts.name.trim() || src.name,
+              parentId: src.parentId,
+              // right after the original in its section (or among its siblings)
+              order: src.order + 0.001,
+            }),
+          );
+          if (opts.steps && !src.parentId)
+            s.tasks
+              .filter((t) => t.parentId === id)
+              .sort((a, b) => a.order - b.order)
+              .forEach((step, order) => get().addTask(copy(step, { parentId: newId, order })));
+          log(newId, `duplicou a partir de ${src.name}`);
+          return newId;
+        },
         quickAddTask: async (t) => {
           const id = get().addTask(t);
           const ok = await lastAdd;
@@ -785,6 +834,22 @@ export const useStore = create<State>()(
             `acrescentou ${fmtHM(extra)} à estimativa${note.trim() ? ` (${note.trim()})` : ""}: total ${fmtHM(total)}`,
           );
           push(() => remote.addEstimate(id, extra, note.trim()));
+        },
+        completeWithSteps: (id, statusId) => {
+          const s = get();
+          const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+          const all = s.tasks.filter((t) => t.parentId === id);
+          const ids = new Set([id, ...all.map((t) => t.id)]);
+          const at = nowSec();
+          const running = (e: TimeEntry) => !e.end && !!e.taskId && ids.has(e.taskId);
+          if (s.entries.some(running)) {
+            set((st) => ({ entries: st.entries.map((e) => (running(e) ? { ...e, end: at } : e)) }));
+            push(() => remote.stopTaskTimers([...ids]));
+          }
+          all
+            .filter((t) => !doneIds.has(t.statusId))
+            .forEach((t) => get().updateTask(t.id, { statusId }));
+          get().updateTask(id, { statusId });
         },
         moveTaskToClient: (id, clientId) => {
           const s = get();

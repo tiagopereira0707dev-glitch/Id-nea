@@ -18,7 +18,7 @@ import { useIsGuest, useMe, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { chipStyle, cn, dayLabel, fmtHM, isOverdue } from "@/lib/utils";
 import { Popover, StatusSelect, UrgentTag } from "./common";
-import { AssigneePicker, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
+import { AssigneePicker, changeStatus, DoneToggle, TaskMeta, useTaskDone } from "./TaskBits";
 import { HoursInput } from "./HoursInput";
 import { DateField } from "./DatePicker";
 import { childrenOf, rollup, taskById } from "@/lib/tasks";
@@ -405,12 +405,7 @@ function Cell({
         </Link>
       );
     case "status":
-      return (
-        <StatusSelect
-          value={task.statusId}
-          onChange={(v) => updateTask(task.id, { statusId: v })}
-        />
-      );
+      return <StatusSelect value={task.statusId} onChange={(v) => changeStatus(task.id, v)} />;
     case "assignee":
       return <AssigneePicker task={task} />;
     case "tema":

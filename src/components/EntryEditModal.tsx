@@ -7,6 +7,8 @@ import { Modal } from "./common";
 import { ClientPicker, TagPicker, TaskPicker } from "./TimerBar";
 import { hms, TimeField, withTime } from "./TimeField";
 
+const day = (iso: string) => format(parseISO(iso), "yyyy-MM-dd");
+
 /**
  * Full edit of a time entry (used by admins from the detailed report):
  * description, task, project, tags, collaborator, date, start and end.
@@ -21,14 +23,18 @@ export function EntryEditModal({
   const users = useStore((s) => s.users);
   const updateEntry = useStore((s) => s.updateEntry);
   const [draft, setDraft] = useState<TimeEntry | null>(entry);
-  const [date, setDate] = useState("");
+  // start and end each have their own date: a timer left running overnight is fixed by
+  // bringing the end back to the start day (records that really cross midnight still work)
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
   useEffect(() => {
     setDraft(entry);
     if (entry) {
-      setDate(format(parseISO(entry.start), "yyyy-MM-dd"));
+      setStartDate(day(entry.start));
+      setEndDate(day(entry.end ?? new Date().toISOString()));
       setFrom(hms(entry.start));
       setTo(entry.end ? hms(entry.end) : hms(new Date().toISOString()));
     }
@@ -38,16 +44,15 @@ export function EntryEditModal({
 
   // a field the user did not change keeps the original instant (seconds included), so editing
   // only the description never changes the duration
-  const sameDay = !date || date === format(parseISO(entry.start), "yyyy-MM-dd");
-  const base = startOfDay(
-    parseISO(date || format(parseISO(entry.start), "yyyy-MM-dd")),
-  ).toISOString();
-  const at = (original: string, time: string) =>
-    sameDay ? withTime(original, time) : withTime(base, time);
-  const start = at(entry.start, from);
-  const end = entry.end ? at(entry.end, to) : withTime(base, to);
-  const seconds = (parseISO(end).getTime() - parseISO(start).getTime()) / 1000;
-  const valid = seconds > 0;
+  const at = (original: string, date: string, time: string) =>
+    !date || date === day(original)
+      ? withTime(original, time)
+      : withTime(startOfDay(parseISO(date)).toISOString(), time);
+  const start = at(entry.start, startDate, from);
+  const end = entry.end ? at(entry.end, endDate, to) : null;
+  const seconds = end ? (parseISO(end).getTime() - parseISO(start).getTime()) / 1000 : 0;
+  const valid = !end || seconds > 0;
+  const crosses = !!end && day(start) !== day(end);
 
   const save = () => {
     const patch: Partial<TimeEntry> = {};
@@ -57,7 +62,7 @@ export function EntryEditModal({
     if (JSON.stringify(draft.tagIds) !== JSON.stringify(entry.tagIds)) patch.tagIds = draft.tagIds;
     if (draft.userId !== entry.userId) patch.userId = draft.userId;
     if (start !== entry.start) patch.start = start;
-    if (entry.end && end !== entry.end) patch.end = end;
+    if (end && end !== entry.end) patch.end = end;
     if (Object.keys(patch).length) updateEntry(entry.id, patch);
     onClose();
   };
@@ -119,19 +124,37 @@ export function EntryEditModal({
             ))}
           </select>
         </label>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-2 gap-3">
           <label className="space-y-1.5">
-            <span className="label">Data</span>
+            <span className="label">Data de início</span>
             <input
               type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
+              value={startDate}
+              onChange={(e) => {
+                const next = e.target.value;
+                // a same-day record keeps start and end on the same day
+                if (endDate === startDate) setEndDate(next);
+                setStartDate(next);
+              }}
               className="input"
             />
           </label>
           <label className="space-y-1.5">
             <span className="label">Início</span>
             <TimeField value={from} onCommit={setFrom} className="input w-full text-left" />
+          </label>
+          <label className="space-y-1.5">
+            <span className="label">Data de término</span>
+            {entry.end ? (
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="input"
+              />
+            ) : (
+              <div className="input flex items-center text-ink-3">em andamento</div>
+            )}
           </label>
           <label className="space-y-1.5">
             <span className="label">Fim</span>
@@ -142,12 +165,23 @@ export function EntryEditModal({
             )}
           </label>
         </div>
-        <div className="flex items-center justify-between rounded-lg bg-raised px-3 py-2.5 text-[13px]">
-          <span className="text-ink-3">Duração</span>
-          <span className={valid ? "font-display text-[16px] font-semibold tnum" : "text-danger"}>
-            {valid ? fmtClock(seconds) : "O fim precisa ser depois do início"}
-          </span>
-        </div>
+        {entry.end && (
+          <div className="flex items-center justify-between rounded-lg bg-raised px-3 py-2.5 text-[13px]">
+            <span className="text-ink-3">
+              Duração
+              {valid && crosses && (
+                <span className={seconds > 12 * 3600 ? "text-danger" : ""}>
+                  {" "}
+                  · termina em outro dia
+                  {seconds > 12 * 3600 ? ", confira a data de término" : ""}
+                </span>
+              )}
+            </span>
+            <span className={valid ? "font-display text-[16px] font-semibold tnum" : "text-danger"}>
+              {valid ? fmtClock(seconds) : "O fim precisa ser depois do início"}
+            </span>
+          </div>
+        )}
         <p className="text-[12px] text-ink-3">
           A alteração fica registrada no histórico do lançamento.
         </p>
@@ -155,7 +189,7 @@ export function EntryEditModal({
           <button className="btn-ghost" onClick={onClose}>
             Cancelar
           </button>
-          <button className="btn-primary" onClick={save} disabled={!valid && !!entry.end}>
+          <button className="btn-primary" onClick={save} disabled={!valid}>
             Salvar alterações
           </button>
         </div>
