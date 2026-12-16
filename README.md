@@ -4,6 +4,12 @@ Plataforma de gestão de projetos (estilo Asana) com controle de horas nativo (e
 
 Projeto no Lovable: https://lovable.dev/projects/da016d38-0dcb-4737-bb4c-9f2e7540686d — commits em `main` sincronizam com o editor.
 
+## Produção (VPS)
+
+- Publicar, desfazer e versões: [docs/publicacao.md](docs/publicacao.md) (comando `idonea` na VPS; scripts em `deploy/`).
+- Backups e restauração: [docs/backup.md](docs/backup.md).
+- ChatGPT: [docs/chatgpt.md](docs/chatgpt.md).
+
 ## Stack
 
 TanStack Start + React 19 + TypeScript + Tailwind v4 (template Lovable), `zustand` para estado, `date-fns`, `lucide-react`.
