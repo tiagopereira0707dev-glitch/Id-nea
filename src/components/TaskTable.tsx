@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  CalendarRange,
   ArrowDown,
   ArrowUp,
   Check,
@@ -22,6 +23,8 @@ import { AssigneePicker, changeStatus, DoneToggle, TaskMeta, useTaskDone } from 
 import { HoursInput } from "./HoursInput";
 import { DateField } from "./DatePicker";
 import { childrenOf, rollup, taskById } from "@/lib/tasks";
+import { directReference, effectiveWorkDate, planBlock, reference } from "@/lib/planning";
+import { todayISO } from "@/lib/recurrence";
 import { TaskSelectionBar } from "./TaskSelectionBar";
 
 // ---------------------------------------------------------------------------
@@ -334,10 +337,13 @@ function Cell({
   task: Task;
   col: ColumnId;
   worked: number;
-  /** set for a delivery with steps: its estimate is the sum of the steps (+ coordination) */
+  /** set for a delivery with steps: its overall forecast */
   rolledEstimate?: number | undefined;
 }) {
   const updateTask = useStore((s) => s.updateTask);
+  const hasSteps = useStore((s) => childrenOf(s.tasks, task.id).length > 0);
+  const today = todayISO();
+  const workDate = effectiveWorkDate(task, today);
   const client = useStore((s) => s.clients.find((c) => c.id === task.clientId));
   const done = useTaskDone(task);
   const guest = useIsGuest();
@@ -349,7 +355,7 @@ function Cell({
           allowRepeat
           ariaLabel={`Data de trabalho de ${task.name}`}
           value={{
-            date: task.workDate,
+            date: workDate,
             time: task.workTime ?? null,
             recurrence: task.recurrence ?? null,
           }}
@@ -363,9 +369,9 @@ function Cell({
           tone={
             done
               ? undefined
-              : dayLabel(task.workDate) === "Hoje"
+              : dayLabel(workDate) === "Hoje"
                 ? "today-ok"
-                : isOverdue(task.workDate)
+                : isOverdue(workDate)
                   ? "late"
                   : undefined
           }
@@ -412,15 +418,26 @@ function Cell({
       return <span className="truncate px-1.5 text-[13px] text-ink-2">{task.tema}</span>;
     case "tags":
       return <TaskTagsCell task={task} />;
-    case "estimate":
-      if (rolledEstimate !== undefined)
+    case "estimate": {
+      if (task.plan?.days.length) {
+        const block = planBlock(task.plan, today)!;
         return (
           <span
-            className="w-full truncate whitespace-nowrap px-1 text-right text-[13px] tnum"
-            title="Soma das etapas e da coordenação"
+            className="flex w-full items-center justify-end gap-1 truncate whitespace-nowrap px-1 text-right text-[13px] tnum"
+            title={`Distribuído em ${task.plan.days.length} dia(s) útil(eis): ${fmtHM(block.hours)} em ${block.date.slice(8, 10)}/${block.date.slice(5, 7)} · referência ${fmtHM(task.plan.originalTotal)}`}
           >
-            {fmtHM(rolledEstimate)}
+            <CalendarRange className="h-3 w-3 shrink-0 text-ink-3" />
+            {fmtHM(block.hours)}
           </span>
+        );
+      }
+      if (rolledEstimate !== undefined || hasSteps)
+        return (
+          <HoursInput
+            value={rolledEstimate ?? task.estimateHours}
+            onChange={(v) => updateTask(task.id, { estimateHours: v })}
+            title="Previsão geral da entrega (as etapas detalham este total e não somam a ele)"
+          />
         );
       return (
         <HoursInput
@@ -428,8 +445,9 @@ function Cell({
           onChange={(v) => updateTask(task.id, { estimateHours: v })}
         />
       );
+    }
     case "worked": {
-      const est = rolledEstimate ?? task.estimateHours;
+      const est = rolledEstimate ?? (hasSteps ? directReference(task) : reference(task));
       const over = est > 0 && worked > est;
       return (
         <span
@@ -861,7 +879,14 @@ function Group({
   const totals = useMemo(() => {
     const r = group.tasks.map((t) => (nestSteps ? rollup(t, allTasks, worked) : null));
     return {
-      estimate: group.tasks.reduce((a, t, i) => a + (r[i]?.estimate ?? t.estimateHours), 0),
+      // flat lists show the steps as rows of their own: the main task adds its direct work
+      estimate: group.tasks.reduce(
+        (a, t, i) =>
+          a +
+          (r[i]?.estimate ??
+            (childrenOf(allTasks, t.id).length ? directReference(t) : reference(t))),
+        0,
+      ),
       worked: group.tasks.reduce((a, t, i) => a + (r[i]?.worked ?? worked.get(t.id) ?? 0), 0),
     };
   }, [group.tasks, worked, nestSteps, allTasks]);
@@ -1224,12 +1249,7 @@ function Row({
         <div
           key={c}
           className="flex h-full min-w-0 items-center border-r border-line/60 px-1"
-          onClick={(e) =>
-            c !== "tema" &&
-            c !== "worked" &&
-            !(c === "estimate" && rolledEstimate !== undefined) &&
-            e.stopPropagation()
-          }
+          onClick={(e) => c !== "tema" && c !== "worked" && e.stopPropagation()}
         >
           <Cell task={task} col={c} worked={worked} rolledEstimate={rolledEstimate} />
         </div>

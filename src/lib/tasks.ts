@@ -1,3 +1,4 @@
+import { distributed, overallForecast } from "./planning";
 import type { Client, Task } from "./types";
 
 // Lookups by id and by parent, built once per version of the task list (the store replaces
@@ -42,14 +43,16 @@ export function taskPath(task: Task, tasks: Task[], clients: Client[], withClien
 }
 
 /**
- * Totals for a delivery: its own estimate/hours plus every step's. Each time entry belongs
- * to exactly one task, so summing this way never counts an entry twice.
+ * Totals for a delivery. Worked time counts every entry of the task and of its steps once
+ * (each entry belongs to exactly one task). The estimate is the overall forecast: with
+ * steps, the main task's Horas (the steps detail the same total and are not added to it).
  */
 export function rollup(task: Task, tasks: Task[], worked: Map<string, number>) {
   const steps = childrenOf(tasks, task.id);
   return {
     steps,
-    estimate: task.estimateHours + steps.reduce((a, s) => a + s.estimateHours, 0),
+    estimate: overallForecast(task, steps),
+    distributed: distributed(task, steps),
     worked: (worked.get(task.id) ?? 0) + steps.reduce((a, s) => a + (worked.get(s.id) ?? 0), 0),
   };
 }

@@ -18,7 +18,8 @@ import type { TimeEntry } from "@/lib/types";
 import { DateRangePicker, RANGE_PRESETS, type DateRange } from "@/components/DateRangePicker";
 import { EntryEditModal } from "@/components/EntryEditModal";
 import { EditHistory } from "./Timesheet";
-import { taskById, taskPath } from "@/lib/tasks";
+import { childrenOf, taskById, taskPath } from "@/lib/tasks";
+import { directReference, reference } from "@/lib/planning";
 import { ensureEntriesFrom, useEnsure } from "@/lib/sync";
 import { useWorkedByTask } from "./ClientPage";
 
@@ -109,6 +110,8 @@ export default function Reports() {
         const t = taskById(s.tasks, id)!;
         return {
           t,
+          // a main task with steps is compared on its direct work (the steps have rows too)
+          ref: t ? (childrenOf(s.tasks, t.id).length ? directReference(t) : reference(t)) : 0,
           worked: workedByTask.get(id) ?? 0,
           client: s.clients.find((c) => c.id === t?.clientId),
         };
@@ -332,8 +335,8 @@ export default function Reports() {
                   </tr>
                 </thead>
                 <tbody>
-                  {taskTable.map(({ t, worked, client }) => {
-                    const diff = worked - t.estimateHours;
+                  {taskTable.map(({ t, ref, worked, client }) => {
+                    const diff = worked - ref;
                     return (
                       <tr
                         key={t.id}
@@ -355,15 +358,15 @@ export default function Reports() {
                             {client?.name}
                           </span>
                         </td>
-                        <td className="px-3 text-right tnum">{fmtHM(t.estimateHours)}</td>
+                        <td className="px-3 text-right tnum">{fmtHM(ref)}</td>
                         <td className="px-3 text-right tnum font-medium">{fmtHM(worked)}</td>
                         <td
                           className={cn(
                             "px-5 text-right tnum font-medium",
-                            t.estimateHours ? (diff > 0 ? "text-warn" : "text-ok") : "text-ink-3",
+                            ref ? (diff > 0 ? "text-warn" : "text-ok") : "text-ink-3",
                           )}
                         >
-                          {t.estimateHours
+                          {ref
                             ? `${diff > 0 ? "+" : "−"}${fmtHM(Math.abs(diff))}`
                             : "sem estimativa"}
                         </td>

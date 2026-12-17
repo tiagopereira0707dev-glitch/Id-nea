@@ -32,6 +32,16 @@ import { BarChart, HBarList } from "@/components/Charts";
 import { DoneToggle, WorkDate } from "@/components/TaskBits";
 import { useWorkedByTask } from "./ClientPage";
 import { useArchivedHours } from "@/lib/sync";
+import { childrenOf } from "@/lib/tasks";
+import {
+  directReference,
+  effectiveWorkDate,
+  pautaAhead,
+  pautaHours,
+  reference,
+} from "@/lib/planning";
+import { todayISO } from "@/lib/recurrence";
+import type { Task } from "@/lib/types";
 
 const DAY_CAPACITY = 8;
 const WORK_DAYS = 5;
@@ -210,10 +220,15 @@ export default function Dashboard() {
     .reduce((a, e) => a + entryHours(e, now), 0);
 
   const myOpen = s.tasks.filter((t) => t.assigneeId === me.id && !doneIds.has(t.statusId));
+  const day = todayISO();
+  const wd = (t: Task) => effectiveWorkDate(t, day);
   const todayTasks = myOpen
-    .filter((t) => t.workDate && (isToday(parseISO(t.workDate)) || isOverdue(t.workDate)))
+    .filter((t) => {
+      const d = wd(t);
+      return d && (isToday(parseISO(d)) || isOverdue(d));
+    })
     .sort((a, b) => Number(b.urgent) - Number(a.urgent));
-  const myOverdue = myOpen.filter((t) => isOverdue(t.workDate));
+  const myOverdue = myOpen.filter((t) => isOverdue(wd(t)));
   const myPastDeadline = myOpen.filter((t) => isOverdue(t.dueDate));
   const myUrgent = myOpen.filter((t) => t.urgent);
   const teamUrgent = s.tasks.filter((t) => t.urgent && !doneIds.has(t.statusId));
@@ -255,12 +270,13 @@ export default function Dashboard() {
           text: `${t.name} está agendada para depois do prazo máximo.`,
         });
       const w = worked.get(t.id) ?? 0;
-      if (t.estimateHours && w > t.estimateHours)
+      const ref = childrenOf(s.tasks, t.id).length ? directReference(t) : reference(t);
+      if (ref && w > ref)
         r.push({
           id: t.id + "e",
           taskId: t.id,
           kind: "estimativa",
-          text: `${t.name} já usou ${fmtHM(w)} de ${fmtHM(t.estimateHours)} estimadas.`,
+          text: `${t.name} já usou ${fmtHM(w)} de ${fmtHM(ref)} previstas.`,
         });
       const blocked = t.dependsOn.some((d) => {
         const dt = s.tasks.find((x) => x.id === d);
@@ -282,8 +298,9 @@ export default function Dashboard() {
   }, [scope, worked, s.tasks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- team capacity -----------------------------------------------------------
-  // planned = estimates of open tasks whose work date falls in the period;
-  // all open tasks (any week) are reported separately.
+  // planned = hours each open task reserves in the period (its Horas on the work date, or
+  // its distributed blocks). A main task with subtasks only counts its direct work: the
+  // steps sit on their own assignees' pautas. All open work ahead is reported separately.
   const tp = teamPeriod.period;
   const inTeam = within(tp);
   const team = s.users.map((u) => {
@@ -291,15 +308,17 @@ export default function Dashboard() {
       .filter((e) => e.userId === u.id && inTeam(e.start))
       .reduce((a, e) => a + entryHours(e, now), 0);
     const open = s.tasks.filter((t) => t.assigneeId === u.id && !doneIds.has(t.statusId));
-    const planned = open
-      .filter((t) => t.workDate && t.workDate >= ymd(tp.start) && t.workDate <= ymd(tp.end))
-      .reduce((a, t) => a + t.estimateHours, 0);
+    const steps = (t: Task) => childrenOf(s.tasks, t.id).length > 0;
+    const planned = open.reduce(
+      (a, t) => a + pautaHours(t, steps(t), ymd(tp.start), ymd(tp.end)),
+      0,
+    );
     return {
       u,
       logged,
       planned,
       openCount: open.length,
-      openEst: open.reduce((a, t) => a + t.estimateHours, 0),
+      openEst: open.reduce((a, t) => a + pautaAhead(t, steps(t), todayISO()), 0),
     };
   });
 
@@ -552,8 +571,8 @@ export default function Dashboard() {
             <div>
               <h2 className="text-[16px] font-semibold">Capacidade da equipe</h2>
               <p className="text-[12.5px] text-ink-3">
-                Planejado = horas estimadas das tarefas com data de trabalho no período · capacidade
-                de {fmtHM(tp.capacity)}
+                Planejado = horas reservadas na pauta no período (tarefas, etapas e trabalho direto
+                nas principais, dia a dia quando distribuídas) · capacidade de {fmtHM(tp.capacity)}
               </p>
             </div>
             {teamPeriod.switcher}
@@ -590,7 +609,7 @@ export default function Dashboard() {
                       tone="neutral"
                     />
                     <div className="text-[11.5px] text-ink-3 tnum">
-                      Todas as tarefas abertas: {openCount} · {fmtHM(openEst)} estimadas
+                      Todas as tarefas abertas: {openCount} · {fmtHM(openEst)} na pauta
                     </div>
                   </div>
                 </div>

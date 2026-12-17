@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import {
   AtSign,
   CalendarDays,
+  CalendarRange,
   CalendarClock,
   Flame,
   Link2,
@@ -37,6 +38,8 @@ import { AssigneePicker, changeStatus, DoneToggle, useTaskDone } from "./TaskBit
 import type { Client, Task } from "@/lib/types";
 import { Avatar, Modal, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
+import { PlanEditor } from "./PlanEditor";
+import { directReference, reference } from "@/lib/planning";
 import { AddEstimate, HoursInput } from "./HoursInput";
 import { requestStart, requestStop } from "./TimerFlow";
 import { RichTextEditor, RichTextView } from "./RichText";
@@ -413,6 +416,28 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       e.taskId && workedById.set(e.taskId, (workedById.get(e.taskId) ?? 0) + entryHours(e, now)),
   );
   const total = rollup(task, s.tasks, workedById);
+  const hasSteps = total.steps.length > 0;
+  // realized per tag on this task, against the reference frozen at the tag's first entry
+  const byTag = (() => {
+    const m = new Map<string, number>();
+    entries.forEach((e) =>
+      (e.tagIds.length ? e.tagIds : ["_"]).forEach((k) =>
+        m.set(k, (m.get(k) ?? 0) + entryHours(e, now)),
+      ),
+    );
+    return [...m.entries()]
+      .map(([key, hours]) => {
+        const tag = s.tags.find((t) => t.id === key);
+        return {
+          key,
+          name: tag?.name ?? "Sem etiqueta",
+          color: tag?.color ?? "#8A94A6",
+          worked: hours,
+          planned: task.tagBaselines?.[key] ?? null,
+        };
+      })
+      .sort((a, b) => b.worked - a.worked);
+  })();
   const runningHere = running?.taskId === id;
   const late = task.workDate && task.dueDate && task.workDate > task.dueDate;
   const up = (patch: Parameters<typeof s.updateTask>[1]) => s.updateTask(id, patch);
@@ -694,20 +719,69 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 aria-label="Tema"
               />
             </Field>
-            <Field label="Estimativa" icon={<Clock3 className="h-3.5 w-3.5" />}>
-              <div className="flex items-center gap-2">
-                <HoursInput
-                  value={task.estimateHours}
-                  onChange={(v) => up({ estimateHours: v })}
-                  className="input h-8 w-28 text-left"
-                  title="Corrigir a estimativa (substitui o valor)"
-                />
-                <AddEstimate
-                  current={task.estimateHours}
-                  onAdd={(extra, note) => s.addEstimate(id, extra, note)}
-                />
-              </div>
+            <Field
+              label={hasSteps ? "Previsão geral" : "Estimativa"}
+              icon={<Clock3 className="h-3.5 w-3.5" />}
+            >
+              {!hasSteps && task.plan ? (
+                <span className="text-[13px] text-ink-2 tnum">
+                  {fmtHM(task.plan.originalTotal)} distribuídas (referência)
+                </span>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <HoursInput
+                    value={hasSteps ? total.estimate : task.estimateHours}
+                    onChange={(v) => up({ estimateHours: v })}
+                    className="input h-8 w-28 text-left"
+                    title={
+                      hasSteps
+                        ? "Previsão geral da entrega: não ocupa a pauta e não soma com as etapas"
+                        : "Corrigir a estimativa (substitui o valor)"
+                    }
+                  />
+                  <AddEstimate
+                    current={task.estimateHours}
+                    onAdd={(extra, note) => s.addEstimate(id, extra, note)}
+                  />
+                </div>
+              )}
             </Field>
+            {hasSteps && (
+              <Field label="Trabalho direto" icon={<Clock3 className="h-3.5 w-3.5" />}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex items-center gap-2 text-[13px] text-ink-2">
+                    <input
+                      type="checkbox"
+                      checked={task.directHours != null}
+                      onChange={(e) =>
+                        e.target.checked
+                          ? up({ directHours: 0 })
+                          : (task.plan && s.setPlan(id, null), up({ directHours: null }))
+                      }
+                    />
+                    Trabalho direto nesta tarefa
+                  </label>
+                  {task.directHours != null && !task.plan && (
+                    <HoursInput
+                      value={task.directHours}
+                      onChange={(v) => up({ directHours: v })}
+                      className="input h-8 w-28 text-left"
+                      title="Horas de trabalho na própria tarefa (coordenação, por exemplo): ocupam a pauta do responsável"
+                    />
+                  )}
+                  {task.directHours != null && task.plan && (
+                    <span className="text-[13px] text-ink-2 tnum">
+                      {fmtHM(task.plan.originalTotal)} distribuídas
+                    </span>
+                  )}
+                </div>
+              </Field>
+            )}
+            {(!hasSteps || task.directHours != null) && (
+              <Field label="Distribuição" icon={<CalendarRange className="h-3.5 w-3.5" />}>
+                <PlanEditor task={task} hasSteps={hasSteps} />
+              </Field>
+            )}
             <Field label="Etiquetas" icon={<TagIcon className="h-3.5 w-3.5" />}>
               <div className="w-full max-w-[320px]">
                 <TaskTagsCell task={task} />
@@ -773,23 +847,64 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
             </Field>
           </div>
 
-          {/* estimate vs worked */}
+          {/* planned vs worked */}
           <div className="rounded-xl border border-line bg-raised p-4">
             <div className="mb-2.5 flex items-baseline justify-between">
               <span className="label">
-                {total.steps.length ? "Entrega completa (com etapas)" : "Estimado × trabalhado"}
+                {hasSteps ? "Previsto × realizado (tarefa e etapas)" : "Previsto × realizado"}
               </span>
               <span className="text-[13px] text-ink-2 tnum">
                 <b className="text-ink">{fmtHM(total.worked)}</b> de {fmtHM(total.estimate)}
               </span>
             </div>
             <EstimateBar estimate={total.estimate} worked={total.worked} />
-            {total.steps.length > 0 && (
-              <p className="mt-2 text-[12px] text-ink-3 tnum">
-                Coordenação (esta tarefa): {fmtHM(worked)} de {fmtHM(task.estimateHours)} · etapas:{" "}
-                {fmtHM(total.worked - worked)} de {fmtHM(total.estimate - task.estimateHours)}. Cada
-                apontamento é contado uma vez.
-              </p>
+            {hasSteps && (
+              <div className="mt-2 space-y-0.5 text-[12px] text-ink-3 tnum">
+                <p>
+                  Previsto: etapas {fmtHM(total.distributed - directReference(task))}
+                  {task.directHours != null && ` · trabalho direto ${fmtHM(directReference(task))}`}
+                  {(() => {
+                    const gap = total.estimate - total.distributed;
+                    if (Math.abs(gap) < 1 / 120) return " · tudo distribuído";
+                    return gap > 0
+                      ? ` · ${fmtHM(gap)} ainda sem etapa`
+                      : ` · ${fmtHM(-gap)} acima da previsão geral`;
+                  })()}
+                </p>
+                <p>
+                  Realizado: etapas {fmtHM(total.worked - worked)}
+                  {worked > 0 && ` · nesta tarefa ${fmtHM(worked)}`}. Cada registro é contado uma
+                  vez.
+                </p>
+              </div>
+            )}
+            {byTag.length > 0 && (
+              <div className="mt-3 border-t border-line pt-2.5">
+                <div className="mb-1 text-[12px] text-ink-3">
+                  Por etiqueta{hasSteps ? " (registros nesta tarefa)" : ""} · previsão guardada no
+                  primeiro play
+                </div>
+                <ul className="space-y-1">
+                  {byTag.map((r) => {
+                    const over = r.planned != null && r.planned > 0 && r.worked > r.planned;
+                    return (
+                      <li key={r.key} className="flex items-center gap-2 text-[13px] tnum">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full"
+                          style={{ background: r.color }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                        <span className={cn(over ? "font-medium text-warn" : "text-ink-2")}>
+                          {fmtHM(r.worked)}
+                          {r.planned != null && r.planned > 0
+                            ? ` de ${fmtHM(r.planned)}`
+                            : " · sem previsão"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             )}
           </div>
 
@@ -1142,7 +1257,7 @@ function StepRow({
         className="w-[86px] text-right text-[12px] text-ink-3 tnum"
         title="Trabalhado / estimado"
       >
-        {fmtHM(worked)} / {fmtHM(step.estimateHours)}
+        {fmtHM(worked)} / {fmtHM(reference(step))}
       </span>
       <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         <button

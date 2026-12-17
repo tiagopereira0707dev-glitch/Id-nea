@@ -88,7 +88,20 @@ export interface Task {
   /** set by the database when the task moves to a "done" status */
   completedAt?: string | null;
   statusId: string;
+  /**
+   * "Horas". With subtasks it is the overall forecast of the delivery (it does not occupy
+   * the pauta and does not add up with the steps' estimates).
+   */
   estimateHours: number;
+  /** with subtasks: hours of work done directly on this task (coordination...), on the pauta */
+  directHours?: number | null;
+  /** hours spread over business days (whole task, a subtask, or the direct work) */
+  plan?: TaskPlan | null;
+  /**
+   * references frozen by the first time entry: per tag id ("_" = no tag) and "*" for the
+   * task as a whole. Later changes to Horas never move them.
+   */
+  tagBaselines?: Record<string, number>;
   urgent: boolean;
   description: string;
   dependsOn: string[];
@@ -98,6 +111,23 @@ export interface Task {
   createdAt: string;
   /** kept by the database; comments themselves load when the task is opened */
   commentCount?: number;
+}
+
+export interface PlanDay {
+  date: string; // yyyy-MM-dd, a business day
+  hours: number;
+}
+
+/** Hours distributed over business days. `originalTotal` is the reference and never changes. */
+export interface TaskPlan {
+  mode: "perDay" | "until";
+  start: string;
+  perDay?: number | null;
+  end?: string | null;
+  originalTotal: number;
+  createdAt: string;
+  replannedAt?: string | null;
+  days: PlanDay[];
 }
 
 export type RecurrenceFreq = "daily" | "weekly" | "monthly";

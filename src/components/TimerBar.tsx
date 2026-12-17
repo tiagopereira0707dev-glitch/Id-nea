@@ -15,6 +15,7 @@ import { format } from "date-fns";
 import { useMe, useRunning, useStore } from "@/store/useStore";
 import type { Client, Task } from "@/lib/types";
 import { chipStyle, cn, entrySeconds, fmtClock } from "@/lib/utils";
+import { effectiveWorkDate } from "@/lib/planning";
 import { taskPath } from "@/lib/tasks";
 import { Popover, useClickOutside, useNow } from "@/components/common";
 import { requestStart, requestStop } from "./TimerFlow";
@@ -373,7 +374,10 @@ export function ActivityInput({
     const taskHits = (
       q
         ? open.filter((t) => norm(taskPath(t, tasks, clients) + " " + t.tema).includes(q))
-        : open.filter((t) => t.assigneeId === me.id && t.workDate && t.workDate <= today)
+        : open.filter((t) => {
+            const wd = effectiveWorkDate(t, today);
+            return t.assigneeId === me.id && !!wd && wd <= today;
+          })
     )
       // my own tasks first, then by name
       .sort(

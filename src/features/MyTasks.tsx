@@ -18,6 +18,8 @@ import { TaskTable, type TaskGroup } from "@/components/TaskTable";
 import { useWorkedByTask } from "./ClientPage";
 import { CalendarView } from "./client/CalendarView";
 import { ensureDoneTasks, useEnsure } from "@/lib/sync";
+import { effectiveWorkDate } from "@/lib/planning";
+import { todayISO } from "@/lib/recurrence";
 
 type Mode = "secoes" | "datas" | "calendario";
 
@@ -30,9 +32,11 @@ const DATE_GROUPS = [
 ] as const;
 
 // "Atrasadas" here = work date already passed. The deadline (prazo máx.) has its own column.
+// A distributed task sits on its next block.
 const dateBucket = (t: Task) => {
-  if (!t.workDate) return "Sem data de trabalho";
-  const d = differenceInCalendarDays(parseISO(t.workDate), new Date());
+  const wd = effectiveWorkDate(t, todayISO());
+  if (!wd) return "Sem data de trabalho";
+  const d = differenceInCalendarDays(parseISO(wd), new Date());
   if (d < 0) return "Atrasadas";
   if (d === 0) return "Hoje";
   if (d <= 7) return "Próximos 7 dias";
@@ -86,7 +90,9 @@ export default function MyTasks() {
             .sort(
               (a, b) =>
                 Number(b.urgent) - Number(a.urgent) ||
-                (a.workDate ?? "").localeCompare(b.workDate ?? ""),
+                (effectiveWorkDate(a, todayISO()) ?? "").localeCompare(
+                  effectiveWorkDate(b, todayISO()) ?? "",
+                ),
             ),
         })).filter((g) => g.tasks.length);
 

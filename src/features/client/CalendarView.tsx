@@ -14,7 +14,7 @@ import {
 import { ptBR } from "date-fns/locale";
 import { useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, fmtHM } from "@/lib/utils";
 import { taskPath } from "@/lib/tasks";
 
 /** Month calendar by "data de trabalho". Drag a task onto a day to reschedule it. */
@@ -31,7 +31,9 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
     start: startOfWeek(startOfMonth(month), { weekStartsOn: 0 }),
     end: endOfWeek(endOfMonth(month), { weekStartsOn: 0 }),
   });
-  const unscheduled = tasks.filter((t) => !t.workDate);
+  const unscheduled = tasks.filter((t) => !t.workDate && !t.plan?.days.length);
+  // a distributed task shows on each of its days with the hours reserved there
+  const blockOn = (t: Task, key: string) => t.plan?.days.find((d) => d.date === key);
   const title = format(month, "MMMM yyyy", { locale: ptBR });
 
   return (
@@ -79,7 +81,9 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
           <div className="grid grid-cols-7">
             {days.map((d) => {
               const key = format(d, "yyyy-MM-dd");
-              const list = tasks.filter((t) => t.workDate === key);
+              const list = tasks.filter((t) =>
+                t.plan?.days.length ? !!blockOn(t, key) : t.workDate === key,
+              );
               return (
                 <div
                   key={key}
@@ -115,11 +119,12 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
                   <div className="space-y-1">
                     {list.slice(0, 4).map((t) => {
                       const st = statuses.find((x) => x.id === t.statusId);
+                      const block = blockOn(t, key);
 
                       return (
                         <button
                           key={t.id}
-                          draggable
+                          draggable={!block}
                           onDragStart={(e) => e.dataTransfer.setData("text/task", t.id)}
                           onClick={() => openTask(t.id)}
                           className={cn(
@@ -131,6 +136,11 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
                         >
                           {t.urgent && <Flame className="h-3 w-3 shrink-0 text-danger" />}
                           <span className="truncate">{t.name}</span>
+                          {block && (
+                            <span className="ml-auto shrink-0 text-[11px] text-ink-3 tnum">
+                              {fmtHM(block.hours)}
+                            </span>
+                          )}
                         </button>
                       );
                     })}

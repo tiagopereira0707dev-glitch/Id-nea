@@ -144,6 +144,8 @@ type TaskRow = {
   series_id: string | null;
   status_id: string;
   estimate_hours: number | string;
+  direct_hours: number | string | null;
+  plan: { originalTotal: number; days: { date: string; hours: number }[] } | null;
   urgent: boolean;
   description: string;
   tag_ids: string[] | null;
@@ -153,7 +155,7 @@ type TaskRow = {
 };
 
 const TASK_COLS =
-  "id,client_id,section_id,parent_id,name,tema,assignee_id,work_date,work_time,due_date,due_time,recurrence,series_id,status_id,estimate_hours,urgent,description,tag_ids,position,completed_at,created_at";
+  "id,client_id,section_id,parent_id,name,tema,assignee_id,work_date,work_time,due_date,due_time,recurrence,series_id,status_id,estimate_hours,direct_hours,plan,urgent,description,tag_ids,position,completed_at,created_at";
 
 /** names the GPT can show; ids it can send back */
 async function lookups(jwt: string) {
@@ -216,6 +218,15 @@ function view(t: TaskRow, L: Lookups) {
     dueTime: t.due_time,
     estimate: hm(Number(t.estimate_hours)),
     estimateHours: Number(t.estimate_hours),
+    // with steps: hours of work on the main task itself (they occupy the pauta)
+    directWork: t.direct_hours == null ? null : hm(Number(t.direct_hours)),
+    // hours distributed over business days (originalTotal is the reference)
+    plan: t.plan
+      ? {
+          reference: hm(t.plan.originalTotal),
+          days: t.plan.days.map((d) => ({ date: d.date, hours: hm(d.hours) })),
+        }
+      : null,
     urgent: t.urgent,
     recurring: !!t.recurrence,
     tema: t.tema || null,
@@ -345,14 +356,22 @@ async function task(w: Who, id: string) {
   const who = (u: string | null) => L.people.find((p) => p.id === u)?.name ?? "Sistema";
   const own = worked.get(id) ?? 0;
   const stepsWorked = steps.reduce((a, s) => a + (worked.get(s.id) ?? 0), 0);
-  const stepsEst = steps.reduce((a, s) => a + Number(s.estimate_hours), 0);
+  // with steps, Horas of the main task is the overall forecast (the steps detail it)
+  const ref = (t: TaskRow) => (t.plan ? t.plan.originalTotal : Number(t.estimate_hours));
+  const stepsEst = steps.reduce((a, s) => a + ref(s), 0);
+  const direct = row.plan ? row.plan.originalTotal : Number(row.direct_hours ?? 0);
+  const overall = !steps.length
+    ? ref(row)
+    : Number(row.estimate_hours) > 0
+      ? Number(row.estimate_hours)
+      : direct + stepsEst;
   return {
     ...view(row, L),
     parent: parent[0]?.name ?? null,
     description: htmlToText(row.description),
     worked: hm(own),
     totals: {
-      estimate: hm(Number(row.estimate_hours) + stepsEst),
+      estimate: hm(overall),
       worked: hm(own + stepsWorked),
     },
     steps: steps.map((s) => ({ ...view(s, L), worked: hm(worked.get(s.id) ?? 0) })),
@@ -551,6 +570,7 @@ async function spawnNext(w: Who, L: Lookups, t: TaskRow) {
       due_date: t.work_date ? shift(t.due_date) : next,
       due_time: t.due_time,
       estimate_hours: Number(t.estimate_hours),
+      direct_hours: t.direct_hours == null ? null : Number(t.direct_hours),
       description: t.description,
       tag_ids: t.tag_ids ?? [],
       depends_on: [],
@@ -609,6 +629,8 @@ async function updateTask(w: Who, id: string, b: Body) {
   if (b["description"] !== undefined) p["description"] = textToHtml(String(b["description"] ?? ""));
   if (b["estimateHours"] !== undefined)
     p["estimate_hours"] = hours(b["estimateHours"], "estimateHours");
+  if (b["directHours"] !== undefined)
+    p["direct_hours"] = b["directHours"] === null ? null : hours(b["directHours"], "directHours");
   const add = b["addEstimate"] as { hours?: unknown; note?: unknown } | undefined;
   if (add && p["estimate_hours"] !== undefined)
     throw new ApiError(
@@ -918,8 +940,13 @@ export function openapi() {
                       nullable: true,
                     }),
                     estimateHours: s(
-                      "CORRIGE a estimativa (substitui o valor), em horas",
+                      "CORRIGE a estimativa (substitui o valor), em horas. Com etapas, é a previsão geral da entrega",
                       "number",
+                    ),
+                    directHours: s(
+                      "Com etapas: horas de trabalho direto na tarefa principal (coordenação), que ocupam a pauta do responsável; null = sem trabalho direto",
+                      "number",
+                      { nullable: true },
                     ),
                     addEstimate: {
                       type: "object",

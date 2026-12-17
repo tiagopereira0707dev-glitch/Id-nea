@@ -27,6 +27,7 @@ import type {
   TaskTemplate,
   TimeEntry,
   User,
+  TaskPlan,
 } from "@/lib/types";
 import * as seed from "@/lib/seed";
 import {
@@ -39,7 +40,8 @@ import {
 import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, fmtHM, uid } from "@/lib/utils";
 import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
-import { holidaySet, nationalHolidays, nextOccurrence } from "@/lib/recurrence";
+import { holidaySet, nationalHolidays, nextOccurrence, todayISO } from "@/lib/recurrence";
+import { dayOf, freezeBaselines, sumDays } from "@/lib/planning";
 
 type NewEntry = Pick<TimeEntry, "description" | "clientId" | "taskId" | "tagIds">;
 type RowSlice = "tasks" | "entries" | "comments" | "activity" | "notifications";
@@ -156,6 +158,11 @@ interface State {
   updateTask: (id: string, patch: Partial<Task>) => void;
   /** Adds time to the estimate (review, change…), keeping what was already estimated. */
   addEstimate: (id: string, extra: number, note?: string) => void;
+  /**
+   * Distributes the task's hours over business days (null removes the distribution). A
+   * replan keeps the blocks before its start and the original total.
+   */
+  setPlan: (id: string, plan: TaskPlan | null) => void;
   /** completes a delivery with its open steps, stopping (and saving) timers running on them */
   completeWithSteps: (id: string, statusId: string) => void;
   /** transfers a delivery (with its steps and hours) to another client */
@@ -393,6 +400,20 @@ export const useStore = create<State>()(
       let lastAdd: Promise<boolean> = Promise.resolve(true);
 
       /** completing a recurring task creates the next occurrence (with its steps) */
+      // the first entry of a task + tag freezes that tag's reference (the database does the
+      // same in a trigger; this keeps the screen in step and covers demo mode)
+      const freezeLocal = (e: TimeEntry) => {
+        if (!e.taskId) return;
+        const t = get().tasks.find((x) => x.id === e.taskId);
+        if (!t) return;
+        const hasSteps = get().tasks.some((x) => x.parentId === t.id);
+        const next = freezeBaselines(t, hasSteps, e.tagIds, dayOf(e.start));
+        if (next)
+          set((s) => ({
+            tasks: s.tasks.map((x) => (x.id === t.id ? { ...x, tagBaselines: next } : x)),
+          }));
+      };
+
       const spawnNext = (task: Task) => {
         const rule = task.recurrence;
         const anchor = task.workDate ?? task.dueDate;
@@ -425,6 +446,7 @@ export const useStore = create<State>()(
           dueDate: task.workDate ? shift(task.dueDate) : next,
           dueTime: task.dueTime ?? null,
           estimateHours: task.estimateHours,
+          directHours: task.directHours ?? null,
           description: task.description,
           tagIds: task.tagIds,
           statusId: fresh,
@@ -671,6 +693,7 @@ export const useStore = create<State>()(
             description: t.description,
             tagIds: [...t.tagIds],
             estimateHours: t.estimateHours,
+            directHours: t.directHours ?? null,
             ...(opts.assignee ? { assigneeId: t.assigneeId } : {}),
             ...(opts.dates
               ? {
@@ -712,7 +735,15 @@ export const useStore = create<State>()(
             name,
             assigneeId,
             description: tpl?.description ?? "",
-            estimateHours: tpl?.estimateHours ?? 0,
+            // with steps, the template's own hours are direct work on the main task and the
+            // task's Horas becomes the overall forecast (own hours + steps)
+            ...(tpl?.steps.length
+              ? {
+                  estimateHours:
+                    tpl.estimateHours + tpl.steps.reduce((a, st) => a + st.estimateHours, 0),
+                  directHours: tpl.estimateHours > 0 ? tpl.estimateHours : null,
+                }
+              : { estimateHours: tpl?.estimateHours ?? 0 }),
           });
           // steps are copied: editing the template later never changes this task
           tpl?.steps.forEach((step, order) =>
@@ -826,14 +857,46 @@ export const useStore = create<State>()(
           const before = get().tasks.find((t) => t.id === id);
           if (!before || !(extra > 0)) return;
           const total = before.estimateHours + extra;
+          // an addition is planned work too: the frozen reference of the task grows with it
+          const b = before.tagBaselines;
+          const tagBaselines = b && "*" in b ? { ...b, "*": b["*"]! + extra } : (b ?? {});
           set((s) => ({
-            tasks: s.tasks.map((t) => (t.id === id ? { ...t, estimateHours: total } : t)),
+            tasks: s.tasks.map((t) =>
+              t.id === id ? { ...t, estimateHours: total, tagBaselines } : t,
+            ),
           }));
           log(
             id,
             `acrescentou ${fmtHM(extra)} à estimativa${note.trim() ? ` (${note.trim()})` : ""}: total ${fmtHM(total)}`,
           );
           push(() => remote.addEstimate(id, extra, note.trim()));
+        },
+        setPlan: (id, plan) => {
+          const before = get().tasks.find((t) => t.id === id);
+          if (!before) return;
+          const hasSteps = get().tasks.some((t) => t.parentId === id);
+          const today = todayISO();
+          const patch: Partial<Task> = { plan };
+          if (plan?.days.length) {
+            // the work date follows the next block; the planned total becomes the task's
+            // hours the first time (a replan never touches the reference)
+            patch.workDate = plan.days.find((d) => d.date >= today)?.date ?? plan.days[0]!.date;
+            if (!before.plan) {
+              if (hasSteps) patch.directHours = plan.originalTotal;
+              else patch.estimateHours = plan.originalTotal;
+            }
+          }
+          set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }));
+          if (!isCloud)
+            log(
+              id,
+              !plan
+                ? "removeu a distribuição de horas"
+                : before.plan
+                  ? `replanejou as horas: ${fmtHM(sumDays(plan.days))} em ${plan.days.length} dia(s) útil(eis) (referência ${fmtHM(plan.originalTotal)})`
+                  : `distribuiu ${fmtHM(plan.originalTotal)} em ${plan.days.length} dia(s) útil(eis)`,
+            );
+          push(() => remote.updateTask(id, patch));
         },
         completeWithSteps: (id, statusId) => {
           const s = get();
@@ -1293,6 +1356,7 @@ export const useStore = create<State>()(
               ),
             ],
           }));
+          freezeLocal(entry);
           push(() => remote.startEntry(entry));
         },
         stopTimer: () => {
@@ -1310,6 +1374,7 @@ export const useStore = create<State>()(
             );
           const entry: TimeEntry = { id: uid(), userId: get().currentUserId, edits: [], ...e };
           set((s) => ({ entries: [entry, ...s.entries] }));
+          freezeLocal(entry);
           push(() => remote.addEntry(entry));
         },
         updateEntry: (id, patch) => {

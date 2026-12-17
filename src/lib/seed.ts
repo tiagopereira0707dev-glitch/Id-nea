@@ -1,6 +1,7 @@
 // Starter data used until the Asana / Clockify migration fills the real database.
 // Dates are relative to "today" so the demo always shows overdue / today / upcoming work.
 import { addDays, format, setHours, setMinutes, startOfDay } from "date-fns";
+import { buildPlan } from "./planning";
 import type {
   Activity,
   Client,
@@ -293,6 +294,9 @@ export const seedTasks: Task[] = [
     workDate: day(2),
     dueDate: day(12),
     statusId: "st-andamento",
+    // overall forecast of the delivery; only the 2 h of coordination occupy Marcelo's pauta
+    estimateHours: 29,
+    directHours: 2,
     description: "Coordenação geral do site. As etapas abaixo têm responsáveis e prazos próprios.",
   }),
   t({
@@ -333,6 +337,13 @@ export const seedTasks: Task[] = [
     workDate: day(4),
     dueDate: day(9),
     estimateHours: 12,
+    // 12 h spread at 4 h per business day
+    plan: buildPlan(
+      { mode: "perDay", total: 12, start: day(4), perDay: 4 },
+      new Set(),
+      null,
+      at(0, 9),
+    ),
     order: 2,
     dependsOn: ["t-site-2"],
   }),

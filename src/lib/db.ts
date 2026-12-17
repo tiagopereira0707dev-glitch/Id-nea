@@ -78,6 +78,9 @@ export interface TaskRow {
   completed_at?: string | null;
   status_id: string;
   estimate_hours: number | string;
+  direct_hours?: number | string | null;
+  plan?: Task["plan"];
+  tag_baselines?: Record<string, number | string> | null;
   urgent: boolean;
   description: string;
   depends_on: string[];
@@ -328,6 +331,11 @@ export const toTask = (
   completedAt: r.completed_at ?? null,
   statusId: r.status_id,
   estimateHours: Number(r.estimate_hours),
+  directHours: r.direct_hours == null ? null : Number(r.direct_hours),
+  plan: r.plan ?? null,
+  tagBaselines: Object.fromEntries(
+    Object.entries(r.tag_baselines ?? {}).map(([k, v]) => [k, Number(v)]),
+  ),
   urgent: r.urgent,
   description: r.description,
   dependsOn: r.depends_on ?? [],
@@ -775,6 +783,8 @@ const taskRow = (t: Partial<Task>) => {
   if (t.seriesId) r["series_id"] = t.seriesId;
   if (t.statusId !== undefined) r["status_id"] = t.statusId;
   if (t.estimateHours !== undefined) r["estimate_hours"] = t.estimateHours;
+  if (t.directHours !== undefined) r["direct_hours"] = t.directHours;
+  if (t.plan !== undefined) r["plan"] = t.plan;
   if (t.urgent !== undefined) r["urgent"] = t.urgent;
   if (t.description !== undefined) r["description"] = t.description;
   if (t.dependsOn !== undefined) r["depends_on"] = t.dependsOn;

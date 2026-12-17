@@ -13,9 +13,16 @@ import {
 } from "@/components/TaskBits";
 import { EstimateBar } from "@/components/EstimateBar";
 import { applyFilters, useWorkedByTask, type Filters } from "../ClientPage";
-import { taskById } from "@/lib/tasks";
+import { childrenOf, taskById } from "@/lib/tasks";
+import { overallForecast } from "@/lib/planning";
 
-function Card({ task, worked }: { task: Task; worked: number }) {
+function Card({ task, byTask }: { task: Task; byTask: Map<string, number> }) {
+  // a delivery shows its overall forecast against its own and its steps' entries
+  const all = useStore((s) => s.tasks);
+  const worked = byTask.get(task.id) ?? 0;
+  const steps = childrenOf(all, task.id);
+  const est = overallForecast(task, steps);
+  const total = worked + steps.reduce((a, st) => a + (byTask.get(st.id) ?? 0), 0);
   const openTask = useStore((s) => s.openTask);
   const done = useTaskDone(task);
   const late = !!task.workDate && !!task.dueDate && task.workDate > task.dueDate;
@@ -60,14 +67,14 @@ function Card({ task, worked }: { task: Task; worked: number }) {
           </span>
         )}
       </div>
-      {task.estimateHours > 0 && (
+      {est > 0 && (
         <div className="space-y-1">
           <div className="flex justify-between text-[11.5px] text-ink-3 tnum">
             <span>
-              {fmtHM(worked)} / {fmtHM(task.estimateHours)}
+              {fmtHM(total)} / {fmtHM(est)}
             </span>
           </div>
-          <EstimateBar estimate={task.estimateHours} worked={worked} compact />
+          <EstimateBar estimate={est} worked={total} compact />
         </div>
       )}
       <div
@@ -162,7 +169,7 @@ export function BoardView({ clientId, filters }: { clientId: string; filters: Fi
             </div>
             <div className="flex min-h-[80px] flex-col gap-2.5">
               {col.tasks.map((t) => (
-                <Card key={t.id} task={t} worked={worked.get(t.id) ?? 0} />
+                <Card key={t.id} task={t} byTask={worked} />
               ))}
               {!col.tasks.length && (
                 <div className="grid h-20 place-items-center rounded-xl border border-dashed border-line text-[12px] text-ink-3">
