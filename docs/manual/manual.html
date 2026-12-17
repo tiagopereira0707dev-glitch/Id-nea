@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Manual do Idônea Workspace</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.5 "Segoe UI", Arial, sans-serif; color: #1a1f2b; margin: 0; }
+  h1 { font-size: 26pt; margin: 0 0 4mm; color: #000f45; }
+  h2 { font-size: 17pt; color: #000f45; margin: 0 0 3mm; padding-bottom: 2mm; border-bottom: 2px solid #1e5eeb; break-before: page; }
+  h3 { font-size: 12.5pt; color: #0b4294; margin: 6mm 0 2mm; break-after: avoid; }
+  p, li { margin: 0 0 2mm; }
+  ul, ol { padding-left: 6mm; margin: 0 0 3mm; }
+  figure { margin: 3mm 0 5mm; break-inside: avoid; }
+  figure img { width: 150mm; max-width: 100%; margin: 0 auto; border: 1px solid #d5dae3; border-radius: 4px; display: block; }
+  figcaption { font-size: 9pt; color: #5b6475; margin-top: 1.5mm; text-align: center; }
+  .dica { background: #eef4ff; border-left: 3px solid #1e5eeb; padding: 2.5mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; }
+  .atencao { background: #fff6e8; border-left: 3px solid #e89a00; padding: 2.5mm 4mm; margin: 3mm 0 4mm; break-inside: avoid; }
+  code, kbd { font: 9.5pt Consolas, monospace; background: #f0f2f6; padding: 0 1.2mm; border-radius: 2px; }
+  pre { font: 9pt/1.4 Consolas, monospace; background: #f0f2f6; padding: 3mm; border-radius: 3px; white-space: pre-wrap; break-inside: avoid; }
+  table { border-collapse: collapse; width: 100%; margin: 2mm 0 4mm; font-size: 9.5pt; break-inside: avoid; }
+  th, td { border: 1px solid #d5dae3; padding: 1.5mm 2.5mm; text-align: left; vertical-align: top; }
+  th { background: #f0f2f6; }
+  .capa { height: 250mm; display: flex; flex-direction: column; justify-content: center; }
+  .capa p { font-size: 13pt; color: #5b6475; }
+  .sumario { columns: 2; font-size: 10.5pt; }
+  .sumario li { break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<section class="capa">
+  <h1>Manual do Idônea Workspace</h1>
+  <p>Tarefas, prazos e horas da equipe da Idônea Comunicação</p>
+  <p style="font-size:10.5pt">https://sistemaidonea.com.br · versão de dezembro de 2026</p>
+  <ol class="sumario" style="margin-top:12mm">
+    <li>Acesso</li>
+    <li>Visão geral e Painel</li>
+    <li>Clientes</li>
+    <li>Tarefas e etapas</li>
+    <li>Minhas tarefas, visões e busca</li>
+    <li>Controle de horas</li>
+    <li>Relatórios</li>
+    <li>Meu perfil e notificações</li>
+    <li>Configurações (administradores)</li>
+    <li>ChatGPT</li>
+    <li>Publicação e backups (técnico)</li>
+  </ol>
+  <p style="font-size:9pt;margin-top:10mm">As imagens usam dados de demonstração.</p>
+</section>
+
+<h2>1. Acesso</h2>
+<figure><img src="img/00-login.png"><figcaption>Tela de entrada.</figcaption></figure>
+<ul>
+  <li><b>Entrar:</b> e-mail e senha da sua conta Idônea.</li>
+  <li><b>Primeiro acesso:</b> o administrador envia um convite por e-mail. Abra o link do convite (ou clique em <i>Criar meu acesso</i>) e defina a sua senha.</li>
+  <li><b>Esqueci a senha:</b> informe o e-mail e siga o link que chega na caixa de entrada.</li>
+</ul>
+<table>
+  <tr><th>Perfil</th><th>O que pode fazer</th></tr>
+  <tr><td>Administrador</td><td>Tudo, inclusive Configurações, editar horas de qualquer dia e gerenciar a equipe.</td></tr>
+  <tr><td>Membro</td><td>Vê e trabalha em todos os clientes. Edita os próprios registros de horas só no mesmo dia.</td></tr>
+  <tr><td>Convidado</td><td>Acompanha um único cliente, somente leitura: tarefas, etapas e os anexos liberados. Não vê horas, comentários nem relatórios.</td></tr>
+</table>
+
+<h2>2. Visão geral e Painel</h2>
+<p>O menu lateral leva às telas principais. Embaixo dele ficam os <b>Favoritos</b> (visões salvas) e a lista de <b>Clientes</b>. No topo ficam a busca (<kbd>Ctrl</kbd>+<kbd>K</kbd>), o botão <b>Iniciar timer</b>, o sino de notificações e o seu perfil. O <b>Modo escuro</b> liga e desliga no rodapé do menu.</p>
+<figure><img src="img/01-painel.png"><figcaption>Painel: cronômetro rápido, horas da semana, tarefas de hoje, radar de riscos e clientes.</figcaption></figure>
+<p>O <b>Radar de riscos</b> mostra tarefas atrasadas ou com a data de trabalho depois do prazo máximo. O administrador também vê a capacidade da equipe.</p>
+
+<h2>3. Clientes</h2>
+<p>Não há cadastro de projetos: cada cliente tem a sua lista de tarefas, organizada em seções.</p>
+<figure><img src="img/03-clientes.png"><figcaption>Lista de clientes, com tarefas em aberto e horas. As abas separam Ativos e Inativos.</figcaption></figure>
+<ul>
+  <li><b>Novo cliente:</b> botão no topo da lista, ou o <b>+</b> ao lado de “Clientes” no menu.</li>
+  <li>Toda a equipe pode editar o cliente (nome, cor). Arquivar e reativar é só para administradores.</li>
+</ul>
+<h3>Lista do cliente</h3>
+<figure><img src="img/04-cliente-lista.png"><figcaption>Lista com seções, tarefas e etapas. O total do cliente separa as horas de tarefas e as atividades livres.</figcaption></figure>
+<ul>
+  <li><b>Adicionar seção</b> e <b>Adicionar tarefa</b> organizam a lista. Arraste as tarefas para mudar a ordem ou a seção.</li>
+  <li><b>Em aberto / Concluídas / Todas</b>, <b>Urgentes</b> e <b>Filtros</b> mudam o que aparece.</li>
+  <li><b>Colunas:</b> escolha quais colunas aparecem. A largura muda pela borda do cabeçalho e a ordem, arrastando o título.</li>
+  <li>A linha de totais soma as horas de cada seção sem contar nada duas vezes.</li>
+</ul>
+<h3>Quadro e Calendário</h3>
+<figure><img src="img/05-cliente-quadro.png"><figcaption>Quadro: uma coluna por status. Arraste o cartão para mudar o status.</figcaption></figure>
+<figure><img src="img/06-cliente-calendario.png"><figcaption>Calendário: tarefas pela data de trabalho.</figcaption></figure>
+
+<h2>4. Tarefas e etapas</h2>
+<h3>Criar</h3>
+<figure><img src="img/11-nova-tarefa.png"><figcaption>Nova tarefa: cliente, seção, modelo (opcional) e responsável.</figcaption></figure>
+<p>Escolher um <b>modelo</b> já cria as etapas dele (por exemplo, as etapas de um site). Também dá para criar rápido pela linha “Adicionar uma tarefa” no fim de cada seção.</p>
+<h3>Painel da tarefa</h3>
+<p>Clique no nome de uma tarefa para abrir o painel.</p>
+<figure><img src="img/07-tarefa-painel.png"><figcaption>Topo do painel: ações, cliente e seção, campos e o resumo de horas.</figcaption></figure>
+<table>
+  <tr><th>Item</th><th>Para que serve</th></tr>
+  <tr><td>Concluir</td><td>Marca como concluída (veja “Concluir com etapas abertas” abaixo).</td></tr>
+  <tr><td>Marcar urgente</td><td>Urgente é uma etiqueta, não um status: a tarefa continua no status em que está.</td></tr>
+  <tr><td>Iniciar timer</td><td>Começa a contar horas nesta tarefa. Pede a etiqueta da atividade.</td></tr>
+  <tr><td>Ícones à direita</td><td>Copiar link · Duplicar · Excluir · Fechar.</td></tr>
+  <tr><td>⇄ ao lado do cliente</td><td>Transfere a tarefa para outro cliente.</td></tr>
+  <tr><td>Data de trabalho / Prazo máx.</td><td>Quando a tarefa vai ser feita e o limite de entrega. Se a data de trabalho passar do prazo, aparece um alerta. A data de trabalho também pode repetir (recorrência diária, semanal ou mensal).</td></tr>
+  <tr><td>Estimativa</td><td>Em horas e minutos. <b>+ Acrescentar</b> soma tempo de revisão ou alteração e registra o motivo, sem apagar a estimativa original.</td></tr>
+  <tr><td>Depende de</td><td>Liga a tarefa a outra que precisa terminar antes.</td></tr>
+</table>
+<figure><img src="img/08-tarefa-painel-baixo.png"><figcaption>Descrição, anexos, etapas e a conversa (comentários, histórico e registros de horas).</figcaption></figure>
+<ul>
+  <li><b>Descrição e comentários</b> aceitam negrito, itálico, links, títulos e listas. Para avisar alguém, digite <b>@</b> e escolha a pessoa na lista. Envie com <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.</li>
+  <li><b>Anexos:</b> arraste os arquivos para o quadro ou clique em <b>Anexar</b>.</li>
+  <li><b>Etapas (subtarefas):</b> cada etapa tem responsável, data, status e estimativa próprios e aparece na pauta de quem a executa. O resumo no topo mostra o trabalhado contra o estimado da tarefa inteira, contando cada registro de horas uma vez só.</li>
+</ul>
+<h3>Concluir com etapas abertas</h3>
+<p>Concluir a última etapa <b>não</b> conclui a tarefa principal. Se você concluir a tarefa principal com etapas ainda abertas, o sistema mostra quantas são e pede confirmação. Ao confirmar:</p>
+<ul>
+  <li>todas as etapas são concluídas;</li>
+  <li>os timers em andamento nelas são parados e salvos;</li>
+  <li>o histórico continua.</li>
+</ul>
+<p>Isso vale para o botão Concluir, a lista, o quadro e a seleção de várias tarefas.</p>
+<h3>Duplicar</h3>
+<figure><img src="img/09-duplicar.png"><figcaption>Duplicar tarefa: escolha o que copiar.</figcaption></figure>
+<ul>
+  <li><b>Sempre copiados:</b> título, descrição, etiquetas e estimativa.</li>
+  <li><b>Opcionais:</b> etapas, responsável e datas.</li>
+  <li><b>Nunca copiados:</b> recorrência, comentários, histórico e horas.</li>
+</ul>
+<p>A cópia começa como <b>Pendente</b>, na mesma seção, logo abaixo da original.</p>
+<h3>Transferir para outro cliente</h3>
+<figure><img src="img/10-transferir.png"><figcaption>Clique em ⇄ ao lado do cliente e escolha o novo.</figcaption></figure>
+<p>A tarefa vai para a primeira seção do novo cliente e leva junto as etapas, os comentários, os anexos, o histórico e as horas. As horas passam a contar para o novo cliente. Uma etapa não troca de cliente sozinha: transfira a tarefa principal.</p>
+<h3>Recorrência</h3>
+<p>No campo Data de trabalho, escolha a repetição. Ao concluir uma tarefa recorrente, a próxima ocorrência é criada com a nova data, as mesmas orientações e etapas. A aba <b>Tarefas anteriores</b> mostra as ocorrências já concluídas. Os feriados cadastrados em Configurações contam na regra de “dias úteis”.</p>
+
+<h2>5. Minhas tarefas, visões e busca</h2>
+<figure><img src="img/02-minhas-tarefas.png"><figcaption>Minhas tarefas: a sua pauta, com seções pessoais.</figcaption></figure>
+<p>As tarefas e etapas atribuídas a você chegam em <b>Recém atribuídas</b>. Você pode criar as suas seções (Hoje, Esta semana…) e arrastar as tarefas entre elas. Mover uma tarefa aqui não muda nada para os outros.</p>
+<h3>Visões salvas (Favoritos)</h3>
+<figure><img src="img/27-visao-salva.png"><figcaption>Visão salva com filtros, agrupamento e ordenação.</figcaption></figure>
+<p>Combine filtros (responsável, cliente, status, datas, etiquetas), agrupe e ordene, depois salve com um nome. A visão aparece em Favoritos no menu. Na ordem “manual”, arrastar as tarefas muda só a ordem desta visão.</p>
+<h3>Busca</h3>
+<p>Use <kbd>Ctrl</kbd>+<kbd>K</kbd> em qualquer tela. A busca ignora acentos e mostra o cliente de cada resultado. <i>Ver todos os resultados</i> abre a página de busca, que tem os mesmos filtros das visões.</p>
+
+<h2>6. Controle de horas</h2>
+<figure><img src="img/12-horas.png"><figcaption>Registros por dia, com descrição, tarefa, cliente, etiquetas, horários e duração.</figcaption></figure>
+<h3>Cronômetro</h3>
+<ul>
+  <li>Inicie pela barra (“Em que você está trabalhando?”), pelo painel da tarefa ou pelo ▶ de um registro (continuar).</li>
+  <li>A <b>etiqueta é obrigatória</b> (Reunião, Atendimento, Revisão…).</li>
+  <li>Só um timer fica ativo por pessoa. Fechar o navegador não perde as horas.</li>
+  <li>Ao iniciar uma tarefa Pendente, o sistema oferece mudar o status dela para Em andamento.</li>
+  <li>Ao parar o timer de uma tarefa, você pode deixar um comentário sobre o que foi feito.</li>
+</ul>
+<p>Um registro com cliente e sem tarefa conta como <b>atividade livre</b> do cliente.</p>
+<div class="atencao">O membro altera os próprios registros só no mesmo dia. Depois disso, só um administrador pode alterar, e toda alteração fica no histórico (quem, quando, antes e depois).</div>
+<h3>Semana e lançamento manual</h3>
+<figure><img src="img/13-horas-semana.png"><figcaption>Visão semanal por cliente e dia.</figcaption></figure>
+<figure><img src="img/14-lancar-manual.png"><figcaption>Lançar manualmente: descrição, cliente ou tarefa, etiqueta, data e horários.</figcaption></figure>
+
+<h2>7. Relatórios</h2>
+<figure><img src="img/15-relatorios.png"><figcaption>Relatório resumido: horas por dia, distribuição e estimado × trabalhado.</figcaption></figure>
+<ul>
+  <li>Escolha o período, o cliente, as pessoas e as etiquetas.</li>
+  <li><b>Exportar</b> gera CSV, Excel (XLSX) ou PDF, no modo resumido ou detalhado.</li>
+</ul>
+<figure><img src="img/16-relatorio-detalhado.png"><figcaption>Relatório detalhado: um registro por linha.</figcaption></figure>
+<h3>Corrigir um registro de horas (administrador)</h3>
+<p>No relatório detalhado, clique no registro.</p>
+<p>As datas de início e de término são separadas, então dá para corrigir um registro que terminou em outro dia. Se o registro passar de 12 horas, um aviso pede para conferir a data de término.</p>
+<figure><img src="img/17-editar-registro.png"><figcaption>Editar registro de horas: data e hora de início e de término separadas.</figcaption></figure>
+
+<h2>8. Meu perfil e notificações</h2>
+<figure><img src="img/23-perfil.png"><figcaption>Meu perfil: foto, nome, cargo e e-mail.</figcaption></figure>
+<figure><img src="img/24-perfil-notificacoes.png"><figcaption>Escolha quais avisos receber: menções, atribuições, atualizações e lembretes de rascunho.</figcaption></figure>
+<figure><img src="img/25-perfil-senha.png"><figcaption>Redefinir a senha e encerrar todas as sessões (desconecta a conta em todos os navegadores).</figcaption></figure>
+<h3>Notificações</h3>
+<p>Um comentário não enviado fica salvo como rascunho. Depois de 1 hora sem editar, chega um lembrete.</p>
+<figure><img src="img/28-notificacoes.png"><figcaption>O sino mostra os avisos. Clicar abre a tarefa e marca o aviso como lido.</figcaption></figure>
+
+<h2>9. Configurações (administradores)</h2>
+<table>
+  <tr><th>Aba</th><th>O que faz</th></tr>
+  <tr><td>Marca</td><td>Logotipo do menu e dos relatórios.</td></tr>
+  <tr><td>Status</td><td>Nome, cor, ordem e quais status finalizam a tarefa.</td></tr>
+  <tr><td>Etiquetas</td><td>Etiquetas das tarefas e das horas.</td></tr>
+  <tr><td>Modelos</td><td>Modelos de tarefa com etapas prontas. Mudar um modelo não altera as tarefas já criadas.</td></tr>
+  <tr><td>Equipe</td><td>Convidar pessoas, mudar o perfil, remover ou restaurar o acesso e encerrar sessões.</td></tr>
+  <tr><td>Feriados</td><td>Dias que não contam como úteis.</td></tr>
+</table>
+<div class="dica">Ao remover o acesso de alguém, a pessoa sai na hora, mesmo com o sistema aberto. O timer dela é encerrado, as tarefas em aberto podem ser passadas para outra pessoa, e o histórico continua. O último administrador não pode ser removido.</div>
+<figure><img src="img/18-config-status.png"><figcaption>Status.</figcaption></figure>
+<figure><img src="img/20-config-modelos.png"><figcaption>Modelos de tarefa e suas etapas.</figcaption></figure>
+<figure><img src="img/21-config-equipe.png"><figcaption>Equipe e convidados.</figcaption></figure>
+<figure><img src="img/22-config-feriados.png"><figcaption>Feriados.</figcaption></figure>
+
+<h2>10. ChatGPT</h2>
+<p>O GPT da Idônea consulta e atualiza o Workspace em seu nome: busca tarefas, mostra horas, cria tarefas, muda status e datas, comenta e transfere tarefas de cliente. Ele não exclui nada, e tudo o que grava aparece no histórico com o seu nome.</p>
+<figure><img src="img/26-perfil-chatgpt.png"><figcaption>Meu perfil → ChatGPT: gerar e revogar o token.</figcaption></figure>
+<h3>Configurar (uma vez por pessoa)</h3>
+<ol>
+  <li>No Workspace, vá em <b>Meu perfil → ChatGPT</b>. Marque “Pode criar e alterar tarefas e comentar” (ou deixe desmarcado para só consultar) e clique em <b>Gerar token</b>. Copie o token: ele aparece uma vez só.</li>
+  <li>No ChatGPT, vá em <b>Explorar GPTs → Criar → Configurar</b>. Dê o nome “Idônea Workspace” e cole as instruções do arquivo <code>docs/chatgpt.md</code>.</li>
+  <li>Em <b>Ações → Criar nova ação → Importar de URL</b>, use:<br><code>https://sistemaidonea.com.br/api/gpt/openapi.json</code></li>
+  <li>Em <b>Autenticação</b>, escolha Chave de API, tipo <b>Bearer</b>, e cole o token.</li>
+  <li>Compartilhe como “Somente eu”. Não publique na loja de GPTs.</li>
+</ol>
+<div class="atencao"><b>Quando o sistema ganhar recursos novos no GPT</b> (como os de dezembro: etiqueta nas horas, concluir com etapas e transferir de cliente), abra o GPT em <b>Configurar → Ações</b> e importe a URL de novo. Sem isso, o GPT não enxerga os campos novos.</div>
+<p>Para tirar o acesso, clique em <b>Revogar</b> na mesma tela. Vale na hora.</p>
+
+<h2>11. Publicação e backups (técnico)</h2>
+<p>Esta parte é para quem cuida do servidor. Os detalhes completos estão em <code>docs/publicacao.md</code> e <code>docs/backup.md</code> no repositório.</p>
+<h3>Publicar uma alteração</h3>
+<ol>
+  <li>Faça a alteração no Lovable. Ele grava no GitHub (branch <code>main</code>).</li>
+  <li>Entre na VPS por SSH e rode <code>idonea publicar</code>.</li>
+  <li>Se algo não ficou bom, rode <code>idonea desfazer</code> para voltar à versão anterior em segundos.</li>
+</ol>
+<pre>idonea publicar                  publica a última versão do GitHub
+idonea publicar --aplicar-banco  publica e aplica mudanças no banco (faz backup antes)
+idonea desfazer                  volta para a versão anterior
+idonea versoes                   lista as versões guardadas
+idonea status                    versão no ar, último backup e disco</pre>
+<p>Se a nova versão não responder, o comando volta sozinho para a anterior. Mudanças no banco não voltam com o <code>desfazer</code>: para isso, use o backup.</p>
+<h3>Backups</h3>
+<ul>
+  <li>Todo dia às 03:00: banco, arquivos dos anexos e configurações. Ficam guardados 14 dias em <code>/var/backups/idonea</code>.</li>
+  <li>Todo domingo, um teste restaura o último backup num banco separado e confere tudo (<code>idonea testar-backup</code>).</li>
+  <li>Para voltar os dados para o dia de um backup: <code>idonea restaurar-dados &lt;arquivo&gt;</code>. O comando pede confirmação e faz um backup antes.</li>
+</ul>
+<div class="atencao">Os backups ficam no mesmo disco da VPS. Mantenha também uma cópia fora dela (computador da Idônea ou nuvem). O passo a passo está em <code>docs/backup.md</code>.</div>
+
+</body>
+</html>

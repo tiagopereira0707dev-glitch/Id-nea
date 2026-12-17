@@ -9,6 +9,7 @@ Projeto no Lovable: https://lovable.dev/projects/da016d38-0dcb-4737-bb4c-9f2e754
 - Publicar, desfazer e versões: [docs/publicacao.md](docs/publicacao.md) (comando `idonea` na VPS; scripts em `deploy/`).
 - Backups e restauração: [docs/backup.md](docs/backup.md).
 - ChatGPT: [docs/chatgpt.md](docs/chatgpt.md).
+- Manual do usuário (com prints): [docs/manual/Manual-Idonea-Workspace.pdf](docs/manual/Manual-Idonea-Workspace.pdf), gerado de `docs/manual/manual.html`.
 
 ## Stack
 

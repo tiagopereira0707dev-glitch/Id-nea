@@ -24,6 +24,10 @@ ChatGPT → **Explorar GPTs → Criar → Configurar**.
 - **Compartilhar:** "Somente eu" ou "Qualquer pessoa com o link" dentro da Idônea. Não publicar na
   loja de GPTs.
 
+**Quando a API ganhar campos ou ações novas**, abra o GPT em **Configurar → Ações** e importe a URL
+de novo. Sem isso, o GPT continua com a lista antiga. Isso vale, por exemplo, para os recursos de
+dezembro de 2026: etiqueta nas horas, `completeSteps` e transferir de cliente.
+
 Quem usar o GPT age com o token configurado nele. Para cada pessoa gravar em seu próprio nome, cada
 uma cria a sua cópia do GPT com o seu token.
 
