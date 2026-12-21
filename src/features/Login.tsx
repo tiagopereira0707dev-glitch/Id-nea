@@ -158,7 +158,8 @@ export default function Login({ notice }: { notice?: string | null }) {
   };
 
   return (
-    <AuthShell title={titles[mode][0]} subtitle={titles[mode][1]}>
+    // rebuilt on each mode, so a translated page never keeps the previous screen's texts
+    <AuthShell key={mode} title={titles[mode][0]} subtitle={titles[mode][1]}>
       {notice && mode === "entrar" && (
         <p className="mb-4 rounded-lg border border-brand/30 bg-brand/10 px-3 py-2.5 text-[13px] text-ink">
           {notice}
