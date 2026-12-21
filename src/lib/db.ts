@@ -889,6 +889,8 @@ export const remote = {
   pinComment: (id: string, pinned: boolean) => run(db().rpc("pin_comment", { target: id, pinned })),
   addEstimate: (id: string, extra: number, note: string) =>
     run(db().rpc("add_estimate", { target: id, extra, note: note || null })),
+  setTagBaseline: (id: string, tag: string, hours: number) =>
+    run(db().rpc("set_tag_baseline", { target: id, tag, hours })),
   /** stops (and saves) the timers running on these tasks, whoever started them */
   stopTaskTimers: (taskIds: string[]) => run(db().rpc("stop_task_timers", { task_ids: taskIds })),
   /** the task, its steps and their hours go to another client (same task, same history) */

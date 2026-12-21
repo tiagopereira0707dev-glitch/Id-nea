@@ -67,11 +67,23 @@ export const userFilterCount = (f: Filters) =>
 export function useWorkedByTask() {
   const entries = useStore((s) => s.entries);
   const archived = useArchivedHours();
+  // a running timer keeps the Trabalhado column moving, at the same pace as the timer bar
+  const running = entries.some((e) => !e.end);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setTick((n) => n + 1), 5000);
+    return () => clearInterval(id);
+  }, [running]);
   return useMemo(() => {
+    const now = new Date();
     const m = new Map(archived.byTask);
-    entries.forEach((e) => e.taskId && m.set(e.taskId, (m.get(e.taskId) ?? 0) + entryHours(e)));
+    entries.forEach(
+      (e) => e.taskId && m.set(e.taskId, (m.get(e.taskId) ?? 0) + entryHours(e, now)),
+    );
     return m;
-  }, [entries, archived]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entries, archived, tick]);
 }
 
 export function applyFilters(tasks: Task[], f: Filters) {

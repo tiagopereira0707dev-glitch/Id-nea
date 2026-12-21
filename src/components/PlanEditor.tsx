@@ -8,6 +8,7 @@ import { cn, fmtHM } from "@/lib/utils";
 import { holidaySet, todayISO } from "@/lib/recurrence";
 import {
   buildPlan,
+  futureHours,
   nextBusinessDay,
   ownPautaHours,
   spreadPerDay,
@@ -22,7 +23,7 @@ const weekday = (d: string) => format(parseISO(d), "EEE, dd/MM", { locale: ptBR 
 
 /**
  * "Distribuir em dias úteis": by hours per day (the end date is computed) or by end date
- * (the hours per day are computed). Replanning replaces the blocks from the new start on;
+ * (the hours per day are computed). Replanning reorganizes the blocks from today on;
  * the original total stays as the reference.
  */
 export function PlanEditor({
@@ -52,9 +53,8 @@ export function PlanEditor({
       plan ? today : task.workDate && task.workDate > today ? task.workDate : today,
       hol,
     );
-    const total = plan
-      ? sumDays(plan.days.filter((d) => d.date >= start))
-      : ownPautaHours(task, hasSteps);
+    // a replan reorganizes what is still ahead (today included), wherever it starts now
+    const total = plan ? futureHours(plan, today) : ownPautaHours(task, hasSteps);
     setForm({
       mode: plan?.mode ?? "perDay",
       total,
@@ -64,6 +64,7 @@ export function PlanEditor({
     });
   };
 
+  const ahead = futureHours(plan, today);
   const preview = form
     ? form.mode === "perDay"
       ? spreadPerDay(form.total, form.perDay, form.start, hol)
@@ -115,7 +116,7 @@ export function PlanEditor({
             type="date"
             className="input h-8 w-40"
             value={form.start}
-            min={plan ? today : undefined}
+            min={today}
             onChange={(e) => e.target.value && setForm({ ...form, start: e.target.value })}
             aria-label="Data inicial"
           />
@@ -152,8 +153,13 @@ export function PlanEditor({
         {preview.length > 0 && <DayChips days={preview} today={today} />}
         {plan && (
           <p className="text-[12px] text-ink-3">
-            Os dias antes de {dm(form.start)} ficam como estavam. A referência original (
-            {fmtHM(plan.originalTotal)}) não muda.
+            Reorganiza as {fmtHM(ahead)} que ainda estão pela frente. Os dias antes de hoje ficam
+            como estavam e a referência original ({fmtHM(plan.originalTotal)}) não muda.
+          </p>
+        )}
+        {plan && Math.abs(form.total - ahead) > 1 / 120 && (
+          <p className="text-[12px] font-medium text-warn">
+            Atenção: o planejado a partir de hoje passa de {fmtHM(ahead)} para {fmtHM(form.total)}.
           </p>
         )}
         <div className="flex justify-end gap-2">

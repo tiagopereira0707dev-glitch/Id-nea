@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   buildPlan,
   distributed,
+  futureHours,
+  shiftPlan,
+  sumDays,
   freezeBaselines,
   hoursOnDay,
   overallForecast,
@@ -75,6 +78,96 @@ describe("distribuição em dias úteis", () => {
     expect(again.originalTotal).toBe(4);
     expect(again.createdAt).toBe(NOW);
     expect(reference(task({ plan: again, estimateHours: 4 }))).toBe(4);
+  });
+});
+
+describe("replanejar sem duplicar a carga (F01, teste de 21/12)", () => {
+  const TODAY = "2026-12-21T15:00:00.000Z";
+  const total = 8 + 5 / 60;
+  const first = buildPlan(
+    { mode: "perDay", total, start: "2027-01-11", perDay: 2 },
+    none,
+    null,
+    TODAY,
+  );
+  const mins = (h: number) => Math.round(h * 60);
+
+  it("8 h 5 min continuam 8 h 5 min ao replanejar para outra data, duas vezes", () => {
+    expect(first.days.map((d) => d.date)).toEqual([
+      "2027-01-11",
+      "2027-01-12",
+      "2027-01-13",
+      "2027-01-14",
+      "2027-01-15",
+    ]);
+    const ahead = futureHours(first, "2026-12-21");
+    expect(mins(ahead)).toBe(485);
+    const again = buildPlan(
+      { mode: "perDay", total: ahead, start: "2027-01-18", perDay: 2 },
+      none,
+      first,
+      TODAY,
+    );
+    expect(mins(sumDays(again.days))).toBe(485);
+    expect(again.days[0]!.date).toBe("2027-01-18");
+    const third = buildPlan(
+      { mode: "perDay", total: futureHours(again, "2026-12-21"), start: "2027-01-11", perDay: 2 },
+      none,
+      again,
+      TODAY,
+    );
+    expect(mins(sumDays(third.days))).toBe(485);
+    expect(third.originalTotal).toBeCloseTo(total);
+  });
+
+  it("dias já passados ficam; o resto é reorganizado a partir de hoje", () => {
+    const dec = buildPlan(
+      { mode: "perDay", total, start: "2026-12-17", perDay: 2 },
+      none,
+      null,
+      NOW,
+    );
+    // 17, 18 already happened on the 21st; 21, 22 and 23 are still ahead (4 h 5 min)
+    const re = buildPlan(
+      { mode: "perDay", total: futureHours(dec, "2026-12-21"), start: "2027-01-11", perDay: 2 },
+      none,
+      dec,
+      TODAY,
+    );
+    expect(re.days.slice(0, 2).map((d) => d.date)).toEqual(["2026-12-17", "2026-12-18"]);
+    expect(re.days.some((d) => d.date >= "2026-12-21" && d.date < "2027-01-11")).toBe(false);
+    expect(mins(sumDays(re.days))).toBe(485);
+  });
+
+  it("mudar a data de trabalho leva os blocos junto, com as mesmas horas", () => {
+    const moved = shiftPlan(first, "2027-01-25", none, TODAY);
+    expect(moved.days.map((d) => d.date)).toEqual([
+      "2027-01-25",
+      "2027-01-26",
+      "2027-01-27",
+      "2027-01-28",
+      "2027-01-29",
+    ]);
+    expect(moved.days.map((d) => mins(d.hours))).toEqual([120, 120, 120, 120, 5]);
+    expect(moved.originalTotal).toBe(first.originalTotal);
+  });
+});
+
+describe("previsto geral por etiquetas (F05) e correção da previsão (F04)", () => {
+  it("tarefa simples: Criação 45 min + Revisão 5 min = 50 min previstos", () => {
+    const t = task({
+      estimateHours: 5 / 60,
+      tagBaselines: { criacao: 0.75, revisao: 5 / 60, "*": 0.75 },
+    });
+    expect(Math.round(reference(t) * 60)).toBe(50);
+  });
+  it("acréscimos depois do primeiro play entram no previsto", () => {
+    const t = task({ tagBaselines: { criacao: 0.75, "*": 1.25, "+": 0.5 } });
+    expect(Math.round(reference(t) * 60)).toBe(75);
+  });
+  it("corrigir Criação de 45 para 25 min muda só a referência", () => {
+    const t = task({ estimateHours: 0.75, tagBaselines: { criacao: 25 / 60, "*": 0.75 } });
+    expect(Math.round(reference(t) * 60)).toBe(25);
   });
 });
 

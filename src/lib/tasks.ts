@@ -56,3 +56,10 @@ export function rollup(task: Task, tasks: Task[], worked: Map<string, number>) {
     worked: (worked.get(task.id) ?? 0) + steps.reduce((a, s) => a + (worked.get(s.id) ?? 0), 0),
   };
 }
+
+/** tasks this one depends on that are not finished yet */
+export function openDependencies(task: Task, tasks: Task[], doneIds: Set<string>) {
+  return task.dependsOn
+    .map((id) => taskById(tasks, id))
+    .filter((d): d is Task => !!d && !doneIds.has(d.statusId));
+}

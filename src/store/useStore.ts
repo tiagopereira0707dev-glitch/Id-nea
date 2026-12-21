@@ -41,7 +41,7 @@ import { isCloud } from "@/integrations/supabase/client";
 import { canEditEntry, fmtHM, uid } from "@/lib/utils";
 import { DEFAULT_MY_SECTIONS, layoutMyTasks } from "@/lib/myTasks";
 import { holidaySet, nationalHolidays, nextOccurrence, todayISO } from "@/lib/recurrence";
-import { dayOf, freezeBaselines, sumDays } from "@/lib/planning";
+import { dayOf, effectiveWorkDate, freezeBaselines, shiftPlan, sumDays } from "@/lib/planning";
 
 type NewEntry = Pick<TimeEntry, "description" | "clientId" | "taskId" | "tagIds">;
 type RowSlice = "tasks" | "entries" | "comments" | "activity" | "notifications";
@@ -163,6 +163,8 @@ interface State {
    * replan keeps the blocks before its start and the original total.
    */
   setPlan: (id: string, plan: TaskPlan | null) => void;
+  /** corrects the forecast saved at a tag's first play (the hours entered stay as they are) */
+  setTagBaseline: (id: string, tag: string, hours: number) => void;
   /** completes a delivery with its open steps, stopping (and saving) timers running on them */
   completeWithSteps: (id: string, statusId: string) => void;
   /** transfers a delivery (with its steps and hours) to another client */
@@ -785,7 +787,31 @@ export const useStore = create<State>()(
           // creates a second copy
           const recurring =
             completing && !!before.recurrence && !!(before.workDate || before.dueDate);
-          const patch: Partial<Task> = recurring ? { ...input, recurrence: null } : input;
+          const patch: Partial<Task> = recurring ? { ...input, recurrence: null } : { ...input };
+          // a distributed task whose work date moves takes its blocks still ahead along
+          const today = todayISO();
+          if (
+            input.workDate &&
+            input.plan === undefined &&
+            before.plan?.days.length &&
+            input.workDate !== effectiveWorkDate(before, today) &&
+            before.plan.days.some((d) => d.date >= today)
+          ) {
+            const moved = shiftPlan(
+              before.plan,
+              input.workDate,
+              holidaySet(get().holidays),
+              new Date().toISOString(),
+              today,
+            );
+            patch.plan = moved;
+            patch.workDate = moved.days.find((d) => d.date >= today)?.date ?? input.workDate;
+            if (!isCloud)
+              log(
+                id,
+                `moveu a distribuição para começar em ${patch.workDate.slice(8, 10)}/${patch.workDate.slice(5, 7)}`,
+              );
+          }
           const reopening =
             !!input.statusId && !doneIds.has(input.statusId) && doneIds.has(before.statusId);
           // the database stamps the real moment; this keeps the screen in step meanwhile
@@ -859,7 +885,8 @@ export const useStore = create<State>()(
           const total = before.estimateHours + extra;
           // an addition is planned work too: the frozen reference of the task grows with it
           const b = before.tagBaselines;
-          const tagBaselines = b && "*" in b ? { ...b, "*": b["*"]! + extra } : (b ?? {});
+          const tagBaselines =
+            b && "*" in b ? { ...b, "*": b["*"]! + extra, "+": (b["+"] ?? 0) + extra } : (b ?? {});
           set((s) => ({
             tasks: s.tasks.map((t) =>
               t.id === id ? { ...t, estimateHours: total, tagBaselines } : t,
@@ -897,6 +924,25 @@ export const useStore = create<State>()(
                   : `distribuiu ${fmtHM(plan.originalTotal)} em ${plan.days.length} dia(s) útil(eis)`,
             );
           push(() => remote.updateTask(id, patch));
+        },
+        setTagBaseline: (id, tag, hours) => {
+          const before = get().tasks.find((t) => t.id === id);
+          if (!before || !(hours >= 0)) return;
+          const prev = before.tagBaselines?.[tag];
+          if (prev === hours) return;
+          const tagBaselines = { ...(before.tagBaselines ?? {}), [tag]: hours };
+          set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, tagBaselines } : t)) }));
+          if (!isCloud) {
+            const name =
+              tag === "_"
+                ? "sem etiqueta"
+                : (get().tags.find((x) => x.id === tag)?.name ?? "etiqueta");
+            log(
+              id,
+              `corrigiu a previsão de ${name} de ${prev === undefined ? "sem previsão" : fmtHM(prev)} para ${fmtHM(hours)}`,
+            );
+          }
+          push(() => remote.setTagBaseline(id, tag, hours));
         },
         completeWithSteps: (id, statusId) => {
           const s = get();

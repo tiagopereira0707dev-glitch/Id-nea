@@ -23,7 +23,13 @@ import { AssigneePicker, changeStatus, DoneToggle, TaskMeta, useTaskDone } from 
 import { HoursInput } from "./HoursInput";
 import { DateField } from "./DatePicker";
 import { childrenOf, rollup, taskById } from "@/lib/tasks";
-import { directReference, effectiveWorkDate, planBlock, reference } from "@/lib/planning";
+import {
+  directReference,
+  effectiveWorkDate,
+  hoursOnDay,
+  planBlock,
+  reference,
+} from "@/lib/planning";
 import { todayISO } from "@/lib/recurrence";
 import { TaskSelectionBar } from "./TaskSelectionBar";
 
@@ -431,12 +437,14 @@ function Cell({
           </span>
         );
       }
+      // a delivery only takes its direct work to the pauta; the overall forecast lives in
+      // the task panel ("Previsão geral") and is never added to the column again
       if (rolledEstimate !== undefined || hasSteps)
         return (
           <HoursInput
-            value={rolledEstimate ?? task.estimateHours}
-            onChange={(v) => updateTask(task.id, { estimateHours: v })}
-            title="Previsão geral da entrega (as etapas detalham este total e não somam a ele)"
+            value={task.directHours ?? 0}
+            onChange={(v) => updateTask(task.id, { directHours: v > 0 ? v : null })}
+            title={`Trabalho direto nesta tarefa (ocupa a pauta). Previsão geral da entrega: ${fmtHM(rolledEstimate ?? task.estimateHours)}`}
           />
         );
       return (
@@ -878,13 +886,14 @@ function Group({
   // a delivery already includes its steps, so each time entry is counted once
   const totals = useMemo(() => {
     const r = group.tasks.map((t) => (nestSteps ? rollup(t, allTasks, worked) : null));
+    const today = todayISO();
+    // the Horas total is the sum of what the column shows on each row (the pauta): a
+    // delivery's direct work, a distributed task's block of the day, otherwise Horas; with
+    // nested steps, theirs too (even when collapsed)
+    const shown = (t: Task) => hoursOnDay(t, childrenOf(allTasks, t.id).length > 0, today);
     return {
-      // flat lists show the steps as rows of their own: the main task adds its direct work
       estimate: group.tasks.reduce(
-        (a, t, i) =>
-          a +
-          (r[i]?.estimate ??
-            (childrenOf(allTasks, t.id).length ? directReference(t) : reference(t))),
+        (a, t) => a + shown(t) + stepsOf(t.id).reduce((b, st) => b + shown(st), 0),
         0,
       ),
       worked: group.tasks.reduce((a, t, i) => a + (r[i]?.worked ?? worked.get(t.id) ?? 0), 0),
@@ -1075,14 +1084,7 @@ function Group({
                     {fmtHM(totals.estimate)}
                   </span>
                 ) : c === "worked" ? (
-                  <span
-                    className={cn(
-                      "whitespace-nowrap font-semibold tnum",
-                      totals.estimate > 0 && totals.worked > totals.estimate
-                        ? "text-warn"
-                        : "text-ink-2",
-                    )}
-                  >
+                  <span className="whitespace-nowrap font-semibold tnum text-ink-2">
                     {fmtHM(totals.worked)}
                   </span>
                 ) : i === totLabelIdx - 1 ? (

@@ -1,7 +1,7 @@
 import { Check, MessageSquare, ListChecks, Link2, X } from "lucide-react";
 import { useIsGuest, useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
-import { childrenOf, commentCount } from "@/lib/tasks";
+import { childrenOf, commentCount, openDependencies, taskPath } from "@/lib/tasks";
 import { cn, dateTimeLabel, dayLabel, isOverdue } from "@/lib/utils";
 import { Avatar, Popover } from "@/components/common";
 
@@ -16,6 +16,17 @@ export function changeStatus(taskId: string, statusId: string) {
   if (!task) return false;
   const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
   const completing = doneIds.has(statusId) && !doneIds.has(task.statusId);
+  // finishing a task that waits for another one still open is a decision, never silent
+  const deps = completing ? openDependencies(task, s.tasks, doneIds) : [];
+  if (
+    deps.length &&
+    !confirm(
+      `"${task.name}" depende de ${deps.length > 1 ? "tarefas ainda abertas" : "uma tarefa ainda aberta"}:\n` +
+        deps.map((d) => `• ${taskPath(d, s.tasks, s.clients)}`).join("\n") +
+        "\n\nConcluir mesmo assim?",
+    )
+  )
+    return false;
   const open = task.parentId
     ? []
     : s.tasks.filter((t) => t.parentId === taskId && !doneIds.has(t.statusId));

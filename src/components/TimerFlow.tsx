@@ -4,7 +4,7 @@ import { Check, MessageSquarePlus, Play, Square, Tag as TagIcon } from "lucide-r
 import { useRunning, useStore } from "@/store/useStore";
 import type { TimeEntry } from "@/lib/types";
 import { cn, entrySeconds, fmtClock } from "@/lib/utils";
-import { taskPath } from "@/lib/tasks";
+import { openDependencies, taskPath } from "@/lib/tasks";
 import { Modal, useNow } from "./common";
 import { RichTextEditor } from "./RichText";
 
@@ -52,11 +52,49 @@ function begin(draft: Draft, toDoing = false) {
 }
 
 /**
+ * A finished task never gets new hours silently: it has to be reopened first. A task that
+ * waits for another one still open asks before starting. False = cancelled.
+ */
+function checkTask(draft: Draft) {
+  const s = useStore.getState();
+  const task = draft.taskId ? s.tasks.find((t) => t.id === draft.taskId) : undefined;
+  if (!task) return true;
+  const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+  if (doneIds.has(task.statusId)) {
+    const status = s.statuses.find((x) => x.id === task.statusId)?.name ?? "concluída";
+    const ok = confirm(
+      `"${task.name}" está como ${status}. Para lançar horas, ela precisa ser reaberta.\n\n` +
+        "Reabrir e iniciar o timer?",
+    );
+    if (!ok) return false;
+    const { doing, pending } = statusIds();
+    const reopen =
+      doing ??
+      pending ??
+      [...s.statuses].sort((a, b) => a.order - b.order).find((x) => !x.done)?.id;
+    if (reopen) s.updateTask(task.id, { statusId: reopen });
+  }
+  const deps = openDependencies(task, s.tasks, doneIds);
+  if (
+    deps.length &&
+    !confirm(
+      `"${task.name}" depende de ${deps.length > 1 ? "tarefas ainda abertas" : "uma tarefa ainda aberta"}:\n` +
+        deps.map((d) => `• ${taskPath(d, s.tasks, s.clients)}`).join("\n") +
+        "\n\nIniciar o timer mesmo assim?",
+    )
+  )
+    return false;
+  return true;
+}
+
+/**
  * Every way of starting the timer goes through here (timer bar, task detail, "continuar"):
+ *  0. a finished task must be reopened; an open dependency asks before starting;
  *  1. at least one tag is required — ask for it when missing;
  *  2. a task still "Pendente" may be switched to "Em andamento".
  */
 export function requestStart(draft: Draft) {
+  if (!checkTask(draft)) return;
   const flow = useFlow.getState();
   if (!draft.tagIds.length) return flow.set({ start: { draft, step: "tags" } });
   if (needsStatusPrompt(draft)) return flow.set({ start: { draft, step: "status" } });

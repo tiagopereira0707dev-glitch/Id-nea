@@ -39,7 +39,7 @@ import type { Client, Task } from "@/lib/types";
 import { Avatar, Modal, Popover, SavedInput, StatusSelect, useNow } from "@/components/common";
 import { EstimateBar } from "./EstimateBar";
 import { PlanEditor } from "./PlanEditor";
-import { directReference, reference } from "@/lib/planning";
+import { directReference, reference, tagRefs } from "@/lib/planning";
 import { AddEstimate, HoursInput } from "./HoursInput";
 import { requestStart, requestStop } from "./TimerFlow";
 import { RichTextEditor, RichTextView } from "./RichText";
@@ -801,8 +801,20 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                       )}
                     >
                       {done ? <Check className="h-3 w-3" /> : <Clock3 className="h-3 w-3" />}
-                      {dt?.name}
+                      {/* opens the task this one waits for */}
                       <button
+                        className="max-w-[260px] truncate hover:underline"
+                        onClick={() => dt && s.openTask(dt.id)}
+                        title={
+                          dt
+                            ? `${taskPath(dt, s.tasks, s.clients)}${done ? " · concluída" : " · em aberto"} — clique para abrir`
+                            : undefined
+                        }
+                      >
+                        {dt ? taskPath(dt, s.tasks, s.clients, false) : "Tarefa removida"}
+                      </button>
+                      <button
+                        aria-label="Remover dependência"
                         onClick={() => up({ dependsOn: task.dependsOn.filter((x) => x !== d) })}
                         className="ml-0.5 text-ink-3 hover:text-ink"
                       >
@@ -820,27 +832,13 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                   }
                 >
                   {(c) => (
-                    <div className="w-64 max-h-64 overflow-y-auto p-1">
-                      {s.tasks
-                        .filter(
-                          (x) =>
-                            x.clientId === task.clientId &&
-                            x.id !== id &&
-                            !task.dependsOn.includes(x.id),
-                        )
-                        .map((x) => (
-                          <button
-                            key={x.id}
-                            onClick={() => {
-                              up({ dependsOn: [...task.dependsOn, x.id] });
-                              c();
-                            }}
-                            className="w-full rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-hover truncate"
-                          >
-                            {taskPath(x, s.tasks, s.clients, false)}
-                          </button>
-                        ))}
-                    </div>
+                    <DependencyPicker
+                      task={task}
+                      onPick={(x) => {
+                        up({ dependsOn: [...task.dependsOn, x] });
+                        c();
+                      }}
+                    />
                   )}
                 </Popover>
               </div>
@@ -878,11 +876,19 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                 </p>
               </div>
             )}
+            {!hasSteps && !task.plan && tagRefs(task).length > 0 && (
+              <p className="mt-2 text-[12px] text-ink-3 tnum">
+                Previsto = soma das previsões por etiqueta
+                {(task.tagBaselines?.["+"] ?? 0) > 0 &&
+                  ` + ${fmtHM(task.tagBaselines!["+"]!)} acrescentadas`}
+                . Na pauta agora: {fmtHM(task.estimateHours)}.
+              </p>
+            )}
             {byTag.length > 0 && (
               <div className="mt-3 border-t border-line pt-2.5">
                 <div className="mb-1 text-[12px] text-ink-3">
                   Por etiqueta{hasSteps ? " (registros nesta tarefa)" : ""} · previsão guardada no
-                  primeiro play
+                  primeiro play (clique na previsão para corrigir)
                 </div>
                 <ul className="space-y-1">
                   {byTag.map((r) => {
@@ -895,11 +901,18 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
                         />
                         <span className="min-w-0 flex-1 truncate">{r.name}</span>
                         <span className={cn(over ? "font-medium text-warn" : "text-ink-2")}>
-                          {fmtHM(r.worked)}
-                          {r.planned != null && r.planned > 0
-                            ? ` de ${fmtHM(r.planned)}`
-                            : " · sem previsão"}
+                          {fmtHM(r.worked)} {r.planned != null && r.planned > 0 ? "de" : "·"}
                         </span>
+                        {/* corrects a forecast saved with the wrong Horas; entries stay as they are */}
+                        <HoursInput
+                          value={r.planned ?? 0}
+                          onChange={(h) => s.setTagBaseline(id, r.key, h)}
+                          className={cn(
+                            "w-20 text-right",
+                            over ? "font-medium text-warn" : "text-ink-2",
+                          )}
+                          title="Clique para corrigir a previsão desta etiqueta (os registros não mudam)"
+                        />
                       </li>
                     );
                   })}
@@ -1235,8 +1248,10 @@ function StepRow({
       <DoneToggle task={step} />
       <button
         onClick={() => openTask(step.id)}
+        title={step.name}
         className={cn(
-          "min-w-0 flex-1 truncate text-left text-[13.5px] hover:underline",
+          // the name keeps its room (wrapping when long); the controls move to the next line
+          "min-w-[160px] flex-1 basis-[200px] break-words text-left text-[13.5px] leading-snug hover:underline",
           done && "text-ink-3 line-through",
         )}
       >
@@ -1252,7 +1267,7 @@ function StepRow({
           updateTask(step.id, { workDate: v.date, workTime: v.date ? v.time : null })
         }
       />
-      <StatusSelect value={step.statusId} onChange={(v) => updateTask(step.id, { statusId: v })} />
+      <StatusSelect value={step.statusId} onChange={(v) => changeStatus(step.id, v)} />
       <span
         className="w-[86px] text-right text-[12px] text-ink-3 tnum"
         title="Trabalhado / estimado"
@@ -1447,5 +1462,54 @@ function DuplicateModal({ task, onClose }: { task: Task; onClose: () => void }) 
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** picks the task this one waits for: searchable, with the step's main task and status */
+function DependencyPicker({ task, onPick }: { task: Task; onPick: (id: string) => void }) {
+  const s = useStore();
+  const [q, setQ] = useState("");
+  const doneIds = new Set(s.statuses.filter((x) => x.done).map((x) => x.id));
+  const list = s.tasks
+    .filter(
+      (x) =>
+        x.clientId === task.clientId &&
+        x.id !== task.id &&
+        x.parentId !== task.id &&
+        !task.dependsOn.includes(x.id),
+    )
+    .filter((x) => !q || norm(taskPath(x, s.tasks, s.clients, false)).includes(norm(q)))
+    .sort((a, b) => Number(doneIds.has(a.statusId)) - Number(doneIds.has(b.statusId)))
+    .slice(0, 80);
+  return (
+    <div className="w-80 p-1">
+      <input
+        autoFocus
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Buscar tarefa ou etapa"
+        className="input mb-1 h-8 w-full text-[13px]"
+      />
+      <div className="max-h-64 overflow-y-auto">
+        {list.map((x) => {
+          const parent = x.parentId ? s.tasks.find((p) => p.id === x.parentId) : undefined;
+          const status = s.statuses.find((st) => st.id === x.statusId);
+          return (
+            <button
+              key={x.id}
+              onClick={() => onPick(x.id)}
+              className="w-full rounded-md px-2 py-1.5 text-left hover:bg-hover"
+            >
+              <div className="truncate text-[13px]">{x.name}</div>
+              <div className="truncate text-[11.5px] text-ink-3">
+                {parent ? `Etapa de ${parent.name}` : "Tarefa principal"}
+                {status ? ` · ${status.name}` : ""}
+              </div>
+            </button>
+          );
+        })}
+        {!list.length && <p className="px-2 py-2 text-[12.5px] text-ink-3">Nenhuma tarefa.</p>}
+      </div>
+    </div>
   );
 }

@@ -80,30 +80,67 @@ export const sumDays = (days: PlanDay[]) => fromMin(days.reduce((a, d) => a + to
 export const perDayUntil = (total: number, start: string, end: string, hol: HolidaySet) =>
   spreadUntil(total, start, end, hol)[0]?.hours ?? 0;
 
+/** hours still ahead in a plan (today included): what a replan reorganizes */
+export const futureHours = (plan: TaskPlan | null | undefined, today: string) =>
+  plan ? sumDays(plan.days.filter((d) => d.date >= today)) : 0;
+
 /**
- * New plan, or a replan: blocks before `from` stay as they were (they already happened),
- * future ones are replaced. The original total and creation date never change.
+ * New plan, or a replan: blocks before today stay as they were (they already happened),
+ * everything from today on is replaced by the new spread, so replanning reorganizes the same
+ * load instead of adding a copy. The original total and creation date never change.
  */
 export function buildPlan(
   input: { mode: TaskPlan["mode"]; total: number; start: string; perDay?: number; end?: string },
   hol: HolidaySet,
   previous: TaskPlan | null | undefined,
   nowISO: string,
+  today: string = dayOf(nowISO),
 ): TaskPlan {
+  const start = input.start < today ? today : input.start;
   const fresh =
     input.mode === "perDay"
-      ? spreadPerDay(input.total, input.perDay ?? 0, input.start, hol)
-      : spreadUntil(input.total, input.start, input.end ?? input.start, hol);
-  const kept = previous ? previous.days.filter((d) => d.date < input.start) : [];
+      ? spreadPerDay(input.total, input.perDay ?? 0, start, hol)
+      : spreadUntil(input.total, start, input.end ?? start, hol);
+  const kept = previous ? previous.days.filter((d) => d.date < today) : [];
   const days = [...kept, ...fresh];
   return {
     mode: input.mode,
-    start: input.start,
+    start,
     perDay: input.mode === "perDay" ? (input.perDay ?? null) : null,
     end: input.mode === "until" ? (input.end ?? null) : null,
     originalTotal: previous ? previous.originalTotal : sumDays(days),
     createdAt: previous ? previous.createdAt : nowISO,
     replannedAt: previous ? nowISO : null,
+    days,
+  };
+}
+
+/**
+ * The work date of a distributed task moved: the blocks still ahead keep their hours and move,
+ * in order, to the business days from `newStart` on. Past blocks and the reference stay.
+ */
+export function shiftPlan(
+  plan: TaskPlan,
+  newStart: string,
+  hol: HolidaySet,
+  nowISO: string,
+  today: string = dayOf(nowISO),
+): TaskPlan {
+  const kept = plan.days.filter((d) => d.date < today);
+  const ahead = plan.days.filter((d) => d.date >= today);
+  let d = parseISO(nextBusinessDay(newStart < today ? today : newStart, hol));
+  const moved: PlanDay[] = [];
+  for (let i = 0; moved.length < ahead.length && i < MAX_DAYS * 2; i++, d = addDays(d, 1))
+    if (isBusinessDay(d, hol)) moved.push({ date: ymd(d), hours: ahead[moved.length]!.hours });
+  const days = [...kept, ...moved];
+  return {
+    ...plan,
+    start: moved[0]?.date ?? plan.start,
+    end:
+      plan.mode === "until"
+        ? (moved[moved.length - 1]?.date ?? plan.end ?? null)
+        : (plan.end ?? null),
+    replannedAt: nowISO,
     days,
   };
 }
@@ -145,12 +182,22 @@ export function hoursOnDay(t: Task, hasSteps: boolean, day: string): number {
   return ownPautaHours(t, hasSteps);
 }
 
+/** keys of tag_baselines that are not a tag: "*" (whole task) and "+" (additions) */
+const META = new Set(["*", "+"]);
+
+/** the saved forecast of each tag (no meta keys) */
+export const tagRefs = (t: Task): [string, number][] =>
+  Object.entries(t.tagBaselines ?? {}).filter(([k]) => !META.has(k));
+
 /**
  * Reference of a task without subtasks (or of a step) for the whole of its time entries:
- * the original total of the distribution, else Horas as it was at the first entry.
+ * the original total of the distribution; else the sum of the forecasts saved at the first
+ * play of each tag (plus what was added later with + Acrescentar); else Horas.
  */
 export function reference(t: Task): number {
   if (t.plan) return t.plan.originalTotal;
+  const refs = tagRefs(t);
+  if (refs.length) return refs.reduce((a, [, h]) => a + h, 0) + (t.tagBaselines?.["+"] ?? 0);
   return t.tagBaselines?.["*"] ?? t.estimateHours;
 }
 

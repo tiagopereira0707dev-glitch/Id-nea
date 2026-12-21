@@ -367,13 +367,16 @@ export function Popover({
   }, [open]);
 
   return (
-    <div ref={anchor} className={cn("relative inline-flex", fill && "h-full w-full", className)}>
+    <div
+      ref={anchor}
+      className={cn("relative inline-flex min-w-0 max-w-full", fill && "h-full w-full", className)}
+    >
       <div
         onClick={(e) => {
           e.stopPropagation();
           setOpen((o) => !o);
         }}
-        className={cn("inline-flex", fill && "h-full w-full")}
+        className={cn("inline-flex min-w-0 max-w-full", fill && "h-full w-full")}
       >
         {trigger}
       </div>

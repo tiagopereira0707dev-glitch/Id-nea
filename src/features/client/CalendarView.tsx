@@ -16,6 +16,8 @@ import { useStore } from "@/store/useStore";
 import type { Task } from "@/lib/types";
 import { cn, fmtHM } from "@/lib/utils";
 import { taskPath } from "@/lib/tasks";
+import { ownPautaHours } from "@/lib/planning";
+import { Popover } from "@/components/common";
 
 /** Month calendar by "data de trabalho". Drag a task onto a day to reschedule it. */
 export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProject?: boolean }) {
@@ -145,7 +147,59 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
                       );
                     })}
                     {list.length > 4 && (
-                      <div className="px-1.5 text-[11.5px] text-ink-3">+{list.length - 4} mais</div>
+                      // the day's full list, with the hours reserved there
+                      <Popover
+                        fill
+                        trigger={
+                          <button className="w-full rounded-md px-1.5 py-0.5 text-left text-[11.5px] font-medium text-brand hover:bg-hover">
+                            +{list.length - 4} mais
+                          </button>
+                        }
+                      >
+                        {(close) => (
+                          <div className="w-72 p-1">
+                            <div className="px-2 pb-1 pt-0.5 text-[12px] font-semibold capitalize text-ink-2">
+                              {format(d, "EEEE, d 'de' MMMM", { locale: ptBR })} · {list.length}{" "}
+                              tarefas
+                            </div>
+                            <div className="max-h-72 overflow-y-auto">
+                              {list.map((t) => {
+                                const st = statuses.find((x) => x.id === t.statusId);
+                                const block = blockOn(t, key);
+                                const hasSteps = allTasks.some((x) => x.parentId === t.id);
+                                const hours = block?.hours ?? ownPautaHours(t, hasSteps);
+                                return (
+                                  <button
+                                    key={t.id}
+                                    onClick={() => {
+                                      close();
+                                      openTask(t.id);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] hover:bg-hover"
+                                    title={`${taskPath(t, allTasks, clients, !!showProject)} · ${st?.name}`}
+                                  >
+                                    <span
+                                      className="h-2 w-2 shrink-0 rounded-full"
+                                      style={{ background: st?.color }}
+                                    />
+                                    <span
+                                      className={cn(
+                                        "min-w-0 flex-1 truncate",
+                                        st?.done && "line-through opacity-60",
+                                      )}
+                                    >
+                                      {t.name}
+                                    </span>
+                                    <span className="shrink-0 text-[11.5px] text-ink-3 tnum">
+                                      {hours > 0 ? fmtHM(hours) : "—"}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </Popover>
                     )}
                   </div>
                 </div>
