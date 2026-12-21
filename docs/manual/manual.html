@@ -39,6 +39,7 @@
     <li>Visão geral e Painel</li>
     <li>Clientes</li>
     <li>Tarefas e etapas</li>
+    <li>Previsão de horas e distribuição</li>
     <li>Minhas tarefas, visões e busca</li>
     <li>Controle de horas</li>
     <li>Relatórios</li>
@@ -103,14 +104,15 @@
   <tr><td>Ícones à direita</td><td>Copiar link · Duplicar · Excluir · Fechar.</td></tr>
   <tr><td>⇄ ao lado do cliente</td><td>Transfere a tarefa para outro cliente.</td></tr>
   <tr><td>Data de trabalho / Prazo máx.</td><td>Quando a tarefa vai ser feita e o limite de entrega. Se a data de trabalho passar do prazo, aparece um alerta. A data de trabalho também pode repetir (recorrência diária, semanal ou mensal).</td></tr>
-  <tr><td>Estimativa</td><td>Em horas e minutos. <b>+ Acrescentar</b> soma tempo de revisão ou alteração e registra o motivo, sem apagar a estimativa original.</td></tr>
+  <tr><td>Estimativa / Previsão geral</td><td>Em horas e minutos. Numa tarefa com etapas, o campo se chama <b>Previsão geral</b> (veja o capítulo 5). <b>+ Acrescentar</b> soma tempo de revisão ou alteração e registra o motivo, sem apagar a estimativa original.</td></tr>
+  <tr><td>Distribuição</td><td>Divide as horas em dias úteis (capítulo 5).</td></tr>
   <tr><td>Depende de</td><td>Liga a tarefa a outra que precisa terminar antes.</td></tr>
 </table>
 <figure><img src="img/08-tarefa-painel-baixo.png"><figcaption>Descrição, anexos, etapas e a conversa (comentários, histórico e registros de horas).</figcaption></figure>
 <ul>
   <li><b>Descrição e comentários</b> aceitam negrito, itálico, links, títulos e listas. Para avisar alguém, digite <b>@</b> e escolha a pessoa na lista. Envie com <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.</li>
   <li><b>Anexos:</b> arraste os arquivos para o quadro ou clique em <b>Anexar</b>.</li>
-  <li><b>Etapas (subtarefas):</b> cada etapa tem responsável, data, status e estimativa próprios e aparece na pauta de quem a executa. O resumo no topo mostra o trabalhado contra o estimado da tarefa inteira, contando cada registro de horas uma vez só.</li>
+  <li><b>Etapas (subtarefas):</b> cada etapa tem responsável, data, status e estimativa próprios e aparece na pauta de quem a executa. O quadro “Previsto × realizado” mostra a tarefa inteira (principal e etapas), contando cada registro de horas uma vez só.</li>
 </ul>
 <h3>Concluir com etapas abertas</h3>
 <p>Concluir a última etapa <b>não</b> conclui a tarefa principal. Se você concluir a tarefa principal com etapas ainda abertas, o sistema mostra quantas são e pede confirmação. Ao confirmar:</p>
@@ -134,7 +136,56 @@
 <h3>Recorrência</h3>
 <p>No campo Data de trabalho, escolha a repetição. Ao concluir uma tarefa recorrente, a próxima ocorrência é criada com a nova data, as mesmas orientações e etapas. A aba <b>Tarefas anteriores</b> mostra as ocorrências já concluídas. Os feriados cadastrados em Configurações contam na regra de “dias úteis”.</p>
 
-<h2>5. Minhas tarefas, visões e busca</h2>
+<h2>5. Previsão de horas e distribuição</h2>
+<h3>Tarefa com etapas: previsão geral e trabalho direto</h3>
+<p>Numa tarefa com etapas, o campo de horas da principal é a <b>previsão geral</b> da entrega. Ele serve para comparar, mas <b>não ocupa a pauta</b> de ninguém. Quem ocupa a pauta são as etapas, cada uma na pauta do seu responsável.</p>
+<p>Se a principal também tem trabalho próprio (coordenação, por exemplo), marque <b>Trabalho direto nesta tarefa</b> e informe as horas. Só essas horas entram na pauta do responsável pela principal.</p>
+<p>Na imagem do painel da tarefa (capítulo 4), a principal tem previsão geral de 29 h e 2 h de trabalho direto.</p>
+<div class="dica"><b>Exemplo:</b> uma apresentação com previsão geral de 10 h. Etapas: Conteúdo 3 h, Criação 5 h e Revisão 1 h. Trabalho direto na principal: 1 h de coordenação. A previsão continua 10 h; 1 h fica na pauta do responsável pela principal e 9 h nas pautas das etapas.</div>
+<figure><img src="img/31-principal-comparativo.png"><figcaption>Previsto × realizado da tarefa inteira, com o realizado por etiqueta.</figcaption></figure>
+<p>O quadro <b>Previsto × realizado</b> soma todos os registros da principal e das etapas, sem duplicar. Ele mostra quanto da previsão geral já foi dividido entre as etapas e o trabalho direto (“tudo distribuído”, “X ainda sem etapa” ou “acima da previsão geral”).</p>
+<p>Tarefas sem etapas continuam como antes: a estimativa ocupa a pauta na data de trabalho.</p>
+
+<h3>Previsão por etiqueta (guardada no primeiro play)</h3>
+<p>No primeiro play de cada etiqueta numa tarefa, o sistema guarda o valor de Horas daquele momento como a previsão dessa etiqueta. Os registros seguintes com a mesma etiqueta somam no realizado e são comparados com esse valor.</p>
+<ul>
+  <li>Mudar o campo Horas depois <b>não altera</b> a previsão já guardada.</li>
+  <li>Cada etiqueta tem o seu total. O total da tarefa conta cada registro uma vez só.</li>
+  <li>Exemplo: Criação com 45 min previstos e 55 min trabalhados. No dia seguinte a tarefa volta para a pauta com mais 25 min: continua “55 min de 45 min” até entrar mais tempo de Criação, e aí passa para “80 min de 45 min”.</li>
+</ul>
+<div class="atencao">Registros feitos antes desta versão (17/12/2026) não têm previsão guardada. Essas etiquetas aparecem como “sem previsão” até o próximo play com a mesma etiqueta.</div>
+
+<h3>Distribuir em dias úteis</h3>
+<p>No painel da tarefa (ou da etapa), clique em <b>Distribuir em dias úteis</b>. Há duas formas:</p>
+<ul>
+  <li><b>Horas por dia:</b> informe a data inicial e as horas por dia útil. O sistema calcula a data de término.</li>
+  <li><b>Data de conclusão:</b> informe a data inicial e a data final. O sistema calcula as horas por dia.</li>
+</ul>
+<p>Fins de semana e os feriados de Configurações são pulados. A prévia mostra os blocos de cada dia antes de salvar.</p>
+<figure><img src="img/32-distribuir-form.png"><figcaption>4 h em blocos de 2 h por dia útil, com a previsão de término.</figcaption></figure>
+<figure><img src="img/33-distribuir-data.png"><figcaption>Pela data de conclusão: o sistema calcula as horas por dia.</figcaption></figure>
+<figure><img src="img/34-distribuido.png"><figcaption>Distribuição salva: resumo, dias e a referência original.</figcaption></figure>
+<p>Depois de distribuída:</p>
+<ul>
+  <li>a coluna <b>Horas</b> mostra o bloco do dia (com o ícone de calendário), e a data de trabalho passa a ser o próximo bloco;</li>
+  <li>o <b>calendário</b> mostra a tarefa em cada dia, com as horas daquele dia;</li>
+  <li>a <b>capacidade da equipe</b> no Painel conta as horas de cada dia na pauta do responsável;</li>
+  <li>o cronômetro compara o realizado com o <b>total distribuído</b> (por exemplo, 4 h), não com o bloco do dia.</li>
+</ul>
+<figure><img src="img/29-lista-planejamento.png"><figcaption>Na lista, a etapa distribuída mostra o bloco do dia (4 h) com o ícone de calendário.</figcaption></figure>
+<figure><img src="img/36-calendario-plano.png"><figcaption>Calendário: a etapa aparece em cada dia distribuído, com as horas.</figcaption></figure>
+<div class="dica">Ao distribuir a tarefa inteira (sem etapas), o total não vira a previsão da primeira etiqueta: o primeiro play usa o bloco daquele dia.</div>
+
+<h3>Replanejar</h3>
+<p>Clique em <b>Replanejar</b>, escolha a partir de qual data e as novas horas. Só os dias a partir dessa data mudam. Os dias anteriores ficam como estavam, e a <b>referência original</b> continua a mesma, para comparar o planejado no início com o realizado.</p>
+<figure><img src="img/35-etapa-replanejar.png"><figcaption>Replanejar: os dias antes da data escolhida não mudam.</figcaption></figure>
+<p>A lixeira ao lado de Replanejar remove a distribuição. A tarefa volta a usar a data de trabalho.</p>
+
+<h3>Capacidade da equipe</h3>
+<figure><img src="img/37-capacidade.png"><figcaption>Planejado = horas reservadas na pauta no período.</figcaption></figure>
+<p>No Painel, o <b>Planejado</b> de cada pessoa soma as tarefas sem etapas, as etapas e o trabalho direto das principais, dia a dia quando a tarefa está distribuída. A previsão geral das principais não entra, para não contar as horas duas vezes.</p>
+
+<h2>6. Minhas tarefas, visões e busca</h2>
 <figure><img src="img/02-minhas-tarefas.png"><figcaption>Minhas tarefas: a sua pauta, com seções pessoais.</figcaption></figure>
 <p>As tarefas e etapas atribuídas a você chegam em <b>Recém atribuídas</b>. Você pode criar as suas seções (Hoje, Esta semana…) e arrastar as tarefas entre elas. Mover uma tarefa aqui não muda nada para os outros.</p>
 <h3>Visões salvas (Favoritos)</h3>
@@ -143,7 +194,7 @@
 <h3>Busca</h3>
 <p>Use <kbd>Ctrl</kbd>+<kbd>K</kbd> em qualquer tela. A busca ignora acentos e mostra o cliente de cada resultado. <i>Ver todos os resultados</i> abre a página de busca, que tem os mesmos filtros das visões.</p>
 
-<h2>6. Controle de horas</h2>
+<h2>7. Controle de horas</h2>
 <figure><img src="img/12-horas.png"><figcaption>Registros por dia, com descrição, tarefa, cliente, etiquetas, horários e duração.</figcaption></figure>
 <h3>Cronômetro</h3>
 <ul>
@@ -152,6 +203,7 @@
   <li>Só um timer fica ativo por pessoa. Fechar o navegador não perde as horas.</li>
   <li>Ao iniciar uma tarefa Pendente, o sistema oferece mudar o status dela para Em andamento.</li>
   <li>Ao parar o timer de uma tarefa, você pode deixar um comentário sobre o que foi feito.</li>
+  <li>No primeiro play de cada etiqueta, a previsão daquela etiqueta é guardada (capítulo 5).</li>
 </ul>
 <p>Um registro com cliente e sem tarefa conta como <b>atividade livre</b> do cliente.</p>
 <div class="atencao">O membro altera os próprios registros só no mesmo dia. Depois disso, só um administrador pode alterar, e toda alteração fica no histórico (quem, quando, antes e depois).</div>
@@ -159,7 +211,7 @@
 <figure><img src="img/13-horas-semana.png"><figcaption>Visão semanal por cliente e dia.</figcaption></figure>
 <figure><img src="img/14-lancar-manual.png"><figcaption>Lançar manualmente: descrição, cliente ou tarefa, etiqueta, data e horários.</figcaption></figure>
 
-<h2>7. Relatórios</h2>
+<h2>8. Relatórios</h2>
 <figure><img src="img/15-relatorios.png"><figcaption>Relatório resumido: horas por dia, distribuição e estimado × trabalhado.</figcaption></figure>
 <ul>
   <li>Escolha o período, o cliente, as pessoas e as etiquetas.</li>
@@ -171,7 +223,7 @@
 <p>As datas de início e de término são separadas, então dá para corrigir um registro que terminou em outro dia. Se o registro passar de 12 horas, um aviso pede para conferir a data de término.</p>
 <figure><img src="img/17-editar-registro.png"><figcaption>Editar registro de horas: data e hora de início e de término separadas.</figcaption></figure>
 
-<h2>8. Meu perfil e notificações</h2>
+<h2>9. Meu perfil e notificações</h2>
 <figure><img src="img/23-perfil.png"><figcaption>Meu perfil: foto, nome, cargo e e-mail.</figcaption></figure>
 <figure><img src="img/24-perfil-notificacoes.png"><figcaption>Escolha quais avisos receber: menções, atribuições, atualizações e lembretes de rascunho.</figcaption></figure>
 <figure><img src="img/25-perfil-senha.png"><figcaption>Redefinir a senha e encerrar todas as sessões (desconecta a conta em todos os navegadores).</figcaption></figure>
@@ -179,7 +231,7 @@
 <p>Um comentário não enviado fica salvo como rascunho. Depois de 1 hora sem editar, chega um lembrete.</p>
 <figure><img src="img/28-notificacoes.png"><figcaption>O sino mostra os avisos. Clicar abre a tarefa e marca o aviso como lido.</figcaption></figure>
 
-<h2>9. Configurações (administradores)</h2>
+<h2>10. Configurações (administradores)</h2>
 <table>
   <tr><th>Aba</th><th>O que faz</th></tr>
   <tr><td>Marca</td><td>Logotipo do menu e dos relatórios.</td></tr>
@@ -195,7 +247,7 @@
 <figure><img src="img/21-config-equipe.png"><figcaption>Equipe e convidados.</figcaption></figure>
 <figure><img src="img/22-config-feriados.png"><figcaption>Feriados.</figcaption></figure>
 
-<h2>10. ChatGPT</h2>
+<h2>11. ChatGPT</h2>
 <p>O GPT da Idônea consulta e atualiza o Workspace em seu nome: busca tarefas, mostra horas, cria tarefas, muda status e datas, comenta e transfere tarefas de cliente. Ele não exclui nada, e tudo o que grava aparece no histórico com o seu nome.</p>
 <figure><img src="img/26-perfil-chatgpt.png"><figcaption>Meu perfil → ChatGPT: gerar e revogar o token.</figcaption></figure>
 <h3>Configurar (uma vez por pessoa)</h3>
@@ -206,10 +258,10 @@
   <li>Em <b>Autenticação</b>, escolha Chave de API, tipo <b>Bearer</b>, e cole o token.</li>
   <li>Compartilhe como “Somente eu”. Não publique na loja de GPTs.</li>
 </ol>
-<div class="atencao"><b>Quando o sistema ganhar recursos novos no GPT</b> (como os de dezembro: etiqueta nas horas, concluir com etapas e transferir de cliente), abra o GPT em <b>Configurar → Ações</b> e importe a URL de novo. Sem isso, o GPT não enxerga os campos novos.</div>
+<div class="atencao"><b>Quando o sistema ganhar recursos novos no GPT</b> (como os de dezembro: etiqueta nas horas, concluir com etapas, transferir de cliente, trabalho direto e distribuição em dias úteis), abra o GPT em <b>Configurar → Ações</b> e importe a URL de novo. Sem isso, o GPT não enxerga os campos novos.</div>
 <p>Para tirar o acesso, clique em <b>Revogar</b> na mesma tela. Vale na hora.</p>
 
-<h2>11. Publicação e backups (técnico)</h2>
+<h2>12. Publicação e backups (técnico)</h2>
 <p>Esta parte é para quem cuida do servidor. Os detalhes completos estão em <code>docs/publicacao.md</code> e <code>docs/backup.md</code> no repositório.</p>
 <h3>Publicar uma alteração</h3>
 <ol>
