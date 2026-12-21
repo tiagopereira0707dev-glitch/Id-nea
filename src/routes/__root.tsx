@@ -114,6 +114,7 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
         {/* apply the saved theme before first paint to avoid a light/dark flash */}
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: translateGuard }} />
       </head>
       <body>
         {children}
@@ -123,6 +124,11 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+// Browser translation (Chrome's "Traduzir") wraps the page text in its own <font> tags, so
+// when a screen changes React no longer finds the text it put there and the whole page fell
+// into "This page didn't load" (e.g. "Esqueci a senha" with the page translated). Removing or
+// inserting around a node that moved is now skipped instead of crashing.
+const translateGuard = `(function(){if(typeof Node!=="function"||!Node.prototype)return;var r=Node.prototype.removeChild;Node.prototype.removeChild=function(c){if(c&&c.parentNode!==this){if(c.parentNode)c.parentNode.removeChild(c);return c}return r.apply(this,arguments)};var i=Node.prototype.insertBefore;Node.prototype.insertBefore=function(n,ref){if(ref&&ref.parentNode!==this){var a=ref;while(a&&a.parentNode!==this)a=a.parentNode;return i.call(this,n,a||null)}return i.apply(this,arguments)}})();`;
 const themeScript = `try{if(localStorage.getItem("idonea-theme")==="light")document.documentElement.classList.remove("dark")}catch(e){}`;
 
 function RootComponent() {
