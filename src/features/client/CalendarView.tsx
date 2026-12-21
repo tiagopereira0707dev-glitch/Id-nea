@@ -158,7 +158,7 @@ export function CalendarView({ tasks, showProject }: { tasks: Task[]; showProjec
                       >
                         {(close) => (
                           <div className="w-72 p-1">
-                            <div className="px-2 pb-1 pt-0.5 text-[12px] font-semibold capitalize text-ink-2">
+                            <div className="px-2 pb-1 pt-0.5 text-[12px] font-semibold text-ink-2 first-letter:uppercase">
                               {format(d, "EEEE, d 'de' MMMM", { locale: ptBR })} · {list.length}{" "}
                               tarefas
                             </div>
