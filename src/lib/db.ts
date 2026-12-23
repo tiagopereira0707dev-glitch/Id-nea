@@ -1129,6 +1129,8 @@ export const remote = {
   deleteDraft: (userId: string, taskId: string) =>
     run(db().from("comment_drafts").delete().eq("user_id", userId).eq("task_id", taskId)),
   remindMyDrafts: () => run(db().rpc("remind_my_drafts")),
+  deleteSentDraft: (taskId: string, body: string) =>
+    run(db().rpc("delete_sent_draft", { target: taskId, sent: body })),
 
   // profile & sessions
   updateProfile: (

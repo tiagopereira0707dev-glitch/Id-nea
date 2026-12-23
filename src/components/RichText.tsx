@@ -245,12 +245,34 @@ export function RichTextEditor({
       }),
       ...(mentions
         ? [
-            Mention.configure({
+            // the name travels with the mention (data-label), so a draft or a comment opened
+            // again for editing shows "@Name"; older text without it takes the name it shows
+            Mention.extend({
+              addAttributes() {
+                return {
+                  ...this.parent?.(),
+                  label: {
+                    default: null,
+                    parseHTML: (el: HTMLElement) =>
+                      el.getAttribute("data-label") ||
+                      (el.textContent ?? "").replace(/^@/, "").trim() ||
+                      null,
+                    renderHTML: (attrs: Record<string, unknown>) =>
+                      attrs["label"] ? { "data-label": attrs["label"] } : {},
+                  },
+                };
+              },
+            }).configure({
               HTMLAttributes: { class: "mention" },
               renderText: ({ node }) => `@${node.attrs["label"] ?? node.attrs["id"]}`,
               renderHTML: ({ node }) => [
                 "span",
-                { class: "mention", "data-type": "mention", "data-id": node.attrs["id"] },
+                {
+                  class: "mention",
+                  "data-type": "mention",
+                  "data-id": node.attrs["id"],
+                  ...(node.attrs["label"] ? { "data-label": node.attrs["label"] } : {}),
+                },
                 `@${node.attrs["label"] ?? node.attrs["id"]}`,
               ],
               suggestion: {

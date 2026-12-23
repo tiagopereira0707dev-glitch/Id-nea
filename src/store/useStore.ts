@@ -180,6 +180,8 @@ interface State {
   /** anyone on the team */
   pinComment: (id: string, pinned: boolean) => void;
   saveDraft: (taskId: string, body: string) => void;
+  /** after sending: drops a draft that is only a copy of the comment just sent */
+  clearSentDraft: (taskId: string, body: string) => void;
   remindDrafts: () => void;
   addAttachments: (taskId: string, files: File[], commentId?: string | null) => void;
   removeAttachment: (taskId: string, attachment: Attachment) => void;
@@ -1131,6 +1133,19 @@ export const useStore = create<State>()(
             ],
           }));
           push(() => remote.upsertDraft(draft), { quiet: true, parallel: true });
+        },
+        clearSentDraft: (taskId, body) => {
+          const userId = get().currentUserId;
+          const d = get().drafts.find((x) => x.userId === userId && x.taskId === taskId);
+          if (d && d.body !== body) return; // something new was typed meanwhile
+          set((s) => ({
+            drafts: s.drafts.filter((x) => !(x.userId === userId && x.taskId === taskId)),
+            notifications: s.notifications.filter(
+              (n) => !(n.userId === userId && n.taskId === taskId && n.kind === "draft"),
+            ),
+          }));
+          // in order after any pending draft save, so the copy cannot outlive the comment
+          push(() => remote.deleteSentDraft(taskId, body), { quiet: true });
         },
         remindDrafts: () => {
           const s = get();

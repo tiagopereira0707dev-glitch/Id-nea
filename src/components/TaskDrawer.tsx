@@ -320,10 +320,15 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       : null;
   const loadingSeries = useEnsure(seriesKey, () => ensureDoneTasks({ seriesId: seriesKey! }));
 
+  const sendingRef = useRef(false);
+  sendingRef.current = sending;
   // keep the draft while typing (per person and conversation)
   useEffect(() => {
     if (comment === savedDraft.current) return;
     const t = setTimeout(() => {
+      // a comment on its way must never come back as a draft (it would be saved again
+      // after the database cleared it, with a "não enviado" reminder later)
+      if (sendingRef.current) return;
       savedDraft.current = comment;
       useStore.getState().saveDraft(id, comment);
       setDraftTick((n) => n + 1);
@@ -334,8 +339,6 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
   // closing the task (or leaving the page) before the pause above still keeps the last text
   const latestComment = useRef(comment);
   latestComment.current = comment;
-  const sendingRef = useRef(false);
-  sendingRef.current = sending;
   useEffect(() => {
     const flush = () => {
       if (sendingRef.current || latestComment.current === savedDraft.current) return;
@@ -474,6 +477,8 @@ function TaskPanel({ id, onClose }: { id: string; onClose: () => void }) {
       return;
     }
     savedDraft.current = "";
+    // and in case a draft save of this same text was still on its way, clear it after
+    useStore.getState().clearSentDraft(id, text);
     setFiles((cur) => cur.filter((f) => !sendingFiles.includes(f)));
     setComment((cur) => (cur === text ? "" : cur));
     if (commentEditor.current?.getHTML() === text) commentEditor.current.commands.clearContent();
